@@ -1,0 +1,132 @@
+{{- if .Values.runtime.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "vinna.fullname" . }}-rt-init-job
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "runtime") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation{{ if not .Values.setup.keepJobs }},hook-succeeded{{ end }}
+spec:
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "vinna.fullname" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: {{ $.Values.serviceAccount.automount }}
+      {{- with $.Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+       {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: init
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "vinna.image" (list .Values.image .Values.runtime.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["dotnet", "/app/STG.RT.ServiceHost.dll", "setup", "autoRegisterClients"]
+          envFrom:
+            - secretRef:
+                name: {{ printf "%s-rt-envvars" (include "vinna.fullname" .) }}
+            - secretRef:
+                name: {{ printf "%s-rt-job-envvars" (include "vinna.fullname" .) }}
+          env:
+            {{- with (include "vinna.connectionStringEnv" (dict "ctx" . "key" "runtime" "env" "GIULIA_ConnectionStrings__runtime")) }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            - name: ACCEPT_EULA
+              value: {{ .Values.acceptEula | quote }}
+            - name: Giulia_Service__Logging__LogLevel
+              value: "Information"
+            # the database is created/migrated by the initContainer of the deployment, this job only registers clients
+            - name: GIULIA_Service__AutomaticDatabaseMigration__Enabled
+              value: "false"
+            - name: GIULIA_Service__DatabaseProvider
+              value: {{ .Values.runtime.databaseProvider | quote }}
+            - name: GIULIA_TRUST_SERVER_CERTIFICATES
+              value: {{ .Values.trustSslCertificates | quote }}
+            - name: GIULIA_TRUSTED_CERTIFICATES
+              value: {{ join "," .Values.trustedCertHashes | quote}}
+            - name: GIULIA_Service__Authority
+              value: {{ .Values.authority | quote }}
+            {{- if include "vinna.hasAdminCreds" . }}
+            - name: GIULIA_Service__Autoregistration__AdminClientId
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vinna.adminSecretName" . }}
+                  key: {{ include "vinna.adminIdKey" $ }}
+            - name: GIULIA_Service__Autoregistration__AdminClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vinna.adminSecretName" . }}
+                  key: {{ include "vinna.adminSecretKey" $ }}
+            {{- end }}
+            - name: GIULIA_Service__Autoregistration__NoRootClient
+              value: "true"
+            # NoRootClient: the clients below are registered as additional clients only
+            - name: GIULIA_Service__Autoregistration__ExtraClients__0__ClientId
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ printf "%s-rt-envvars" (include "vinna.fullname" .) }}
+                  key: GIULIA_Service__ClientId
+            - name: GIULIA_Service__Autoregistration__ExtraClients__0__ClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-rt-envvars" (include "vinna.fullname" .) }}
+                  key: GIULIA_Service__ClientSecret
+            - name: GIULIA_Service__Autoregistration__ExtraClients__0__ClientRole
+              value: "Resource"
+            {{- $index := 1 }}
+            {{- if .Values.processMonitor.enabled }}
+            - name: GIULIA_Service__Autoregistration__ExtraClients__{{ $index }}__ClientId
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ printf "%s-processmonitor-config" (include "vinna.fullname" .) }}
+                  key: ProcessMonitorClientId
+            - name: GIULIA_Service__Autoregistration__ExtraClients__{{ $index }}__ClientRole
+              value: "WebsiteProcMon"
+            - name: GIULIA_Service__Autoregistration__ExtraClients__{{ $index }}__RedirectUri
+              value: {{ include "vinna.externalUrl" (dict "host" (include "vinna.publicHost" $) "port" .Values.externalPort "path" (include "vinna.webPath" (dict "ctx" $ "key" "pm"))) | quote }}
+            {{- with .Values.processMonitor.postLogoutRedirectUri }}
+            - name: GIULIA_Service__Autoregistration__ExtraClients__{{ $index }}__PostLogoutRedirectUri
+              value: {{ . | quote }}
+            {{- end }}
+            {{- $index = add $index 1 }}
+            {{- end }}
+            {{- range $launcher := (include "vinna.activityServers" $ | fromYamlArray) }}
+            {{- if $launcher.enabled }}
+            - name: GIULIA_Service__Autoregistration__ExtraClients__{{ $index }}__ClientId
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ printf "%s-activityserver-%s-envvars" (include "vinna.fullname" $) $launcher.name }}
+                  key: GIULIA_Service__ClientId
+            - name: GIULIA_Service__Autoregistration__ExtraClients__{{ $index }}__ClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-activityserver-%s-envvars" (include "vinna.fullname" $) $launcher.name }}
+                  key: GIULIA_Service__ClientSecret
+            - name: GIULIA_Service__Autoregistration__ExtraClients__{{ $index }}__ClientRole
+              value: "ActivityServer"
+            {{- $index = add $index 1 }}
+            {{- end }}
+            {{- end }}
+  backoffLimit: 1
+{{- end }}

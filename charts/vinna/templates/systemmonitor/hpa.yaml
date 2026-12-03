@@ -1,0 +1,33 @@
+{{- if and .Values.systemMonitor.enabled .Values.systemMonitor.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "vinna.fullname" . }}-sm
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "systemMonitor") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "vinna.fullname" . }}-sm
+  minReplicas: {{ .Values.systemMonitor.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.systemMonitor.autoscaling.maxReplicas }}
+  metrics:
+    {{- if .Values.systemMonitor.autoscaling.targetCPUUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.systemMonitor.autoscaling.targetCPUUtilizationPercentage }}
+    {{- end }}
+    {{- if .Values.systemMonitor.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.systemMonitor.autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
+{{- end }}

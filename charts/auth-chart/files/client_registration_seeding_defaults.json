@@ -1,0 +1,65 @@
+[
+  {
+    "clientId": "BatchReview",
+    "clientType": "public",
+    "permissions": [
+      "ept:authorization",
+      "gt:authorization_code",
+      "rst:code",
+      "scp:interactive",
+      "scp:unattended",
+      "ept:token",
+      "scp:profile",
+      "gt:refresh_token",
+      "ept:logout"
+    ],
+    "postLogoutRedirectUris": ["https://k8s.contoso.com/batchreview"],
+    "redirectUris": ["https://k8s.contoso.com/batchreview"]
+  },
+  {
+    "clientId": "DocumentReview",
+    "clientType": "public",
+    "permissions": [
+      "ept:authorization",
+      "gt:authorization_code",
+      "rst:code",
+      "scp:interactive",
+      "scp:unattended",
+      "ept:token",
+      "scp:profile",
+      "gt:refresh_token",
+      "ept:logout"
+    ],
+    "redirectUris": ["http://localhost/"]
+  },
+  {
+    "clientId": "FieldReview",
+    "clientType": "public",
+    "permissions": [
+      "ept:authorization",
+      "gt:authorization_code",
+      "rst:code",
+      "scp:interactive",
+      "scp:unattended",
+      "ept:token",
+      "scp:profile",
+      "gt:refresh_token",
+      "ept:logout"
+    ],
+    "postLogoutRedirectUris": ["https://k8s.contoso.com/fieldreview"],
+    "redirectUris": ["https://k8s.contoso.com/fieldreview"]
+  },
+  {
+    "clientId": "InstallerClient",
+    "clientType": "public",
+    "permissions": [
+      "ept:authorization",
+      "gt:authorization_code",
+      "rst:code",
+      "ept:token",
+      "scp:profile",
+      "gt:refresh_token"
+    ],
+    "redirectUris": ["http://localhost/"]
+  }
+]

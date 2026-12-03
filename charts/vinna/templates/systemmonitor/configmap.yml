@@ -1,0 +1,30 @@
+{{- if and .Values.runtime.enabled .Values.systemMonitor.enabled }}
+{{- if .Values.sysmon.enabled }}
+{{- if not (eq .Values.acceptEula "y") }}
+{{ fail "ERROR: You must accept the EULA by setting 'acceptEula: \"y\"', for example, in values.yaml" }}
+{{- end }}
+{{- $deploymentName := printf "%s-systemmonitor-config" (include "vinna.fullname" .) }}
+{{- $clientId := "" }}
+{{- if (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data }}
+  {{- $clientId = (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data.SystemMonitorClientId }}
+{{- else }}
+  {{- $clientId = .Values.systemMonitor.client_id | default (printf "%s-systemmonitor-%s" (include "vinna.fullname" .) (randAlphaNum 5)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $deploymentName }}
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+data:
+  SystemMonitorClientId: {{ $clientId | quote }}
+  config.json: |
+    {
+      "SessionUserKey": "GPD_Username",
+      "ClientId": "{{ $clientId }}",
+      "AuthnEndpoint": "{{ .Values.authority}}",
+      "SystemMonitorServiceEndpoint": "{{ include "vinna.externalUrl" (dict "host" (include "vinna.publicHost" .) "port" .Values.externalPort "path" .Values.sysmon.pathBase) }}",
+      "AvailableLanguages": ["en", "de"]
+    }
+{{- end }}
+{{- end }}

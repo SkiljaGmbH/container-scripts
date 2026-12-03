@@ -1,0 +1,36 @@
+{{- range $index, $item := (include "vinna.activityServers" $ | fromYamlArray) }}
+{{- if and $item.enabled (dig "autoscaling" "enabled" nil $item) }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ printf "%s-activityserver-%s" (include "vinna.fullname" $) $item.name }}
+  labels:
+    {{- include "vinna.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: activityserver-{{ $item.name }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: {{ printf "%s-activityserver-%s" (include "vinna.fullname" $) $item.name }}
+  minReplicas: {{ (dig "autoscaling" "minReplicas" nil $item) }}
+  maxReplicas: {{ (dig "autoscaling" "maxReplicas" nil $item) }}
+  metrics:
+    {{- if (dig "autoscaling" "targetCPUUtilizationPercentage" nil $item) }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ (dig "autoscaling" "targetCPUUtilizationPercentage" nil $item) }}
+    {{- end }}
+    {{- if (dig "autoscaling" "targetMemoryUtilizationPercentage" nil $item) }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ (dig "autoscaling" "targetMemoryUtilizationPercentage" nil $item) }}
+    {{- end }}
+---
+{{- end }}
+{{- end }}

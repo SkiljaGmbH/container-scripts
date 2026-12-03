@@ -1,0 +1,67 @@
+{{- if .Values.runtime.enabled }}
+{{- if not (eq .Values.acceptEula "y") }}
+{{ fail "ERROR: You must accept the EULA by setting 'acceptEula: \"y\"', for example, in values.yaml" }}
+{{- end }}
+{{- $deploymentName := printf "%s-rt-envvars" (include "vinna.fullname" .) }}
+{{- $clientId := "" }}
+{{- if (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data }}
+  {{- $clientId = (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data.GIULIA_Service__ClientId }}
+{{- else }}
+  {{- $clientId = .Values.runtime.client_id | default (printf "%s-runtimeSvc-%s" (include "vinna.fullname" .) (randAlphaNum 5)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $deploymentName }}
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "runtime") | nindent 4 }}
+data:
+  ACCEPT_EULA: {{ .Values.acceptEula | quote }}
+  GIULIA_Service__ClientId: {{ $clientId | quote }}
+  GIULIA_TRUSTED_CERTIFICATES: {{ join "," .Values.trustedCertHashes | quote}}
+  GIULIA_TRUST_SERVER_CERTIFICATES: {{ .Values.trustSslCertificates | quote }}
+  {{- if .Values.runtime.pathBase }}
+  GIULIA_Service__PathBase: {{ .Values.runtime.pathBase | quote }}
+  {{- end }}
+  GIULIA_Service__Authority: {{ .Values.authority | quote }}
+  {{- with (include "vinna.proxyEnv" .Values.forwardedHeaders) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+  # internal endpoints use the Service DNS name: they are handed out to other pods (and to callers
+  # that are not recognized as coming through the proxy), so localhost would point to the caller itself
+  GIULIA_Service__ConfigurationServiceEndpoint: "http://{{ include "vinna.fullname" . }}-rt:8080"
+  GIULIA_Service__ProcessServiceEndpoint: "http://{{ include "vinna.fullname" . }}-rt:8080"
+  GIULIA_Service__DocumentServiceEndpoint: "http://{{ include "vinna.fullname" . }}-rt:8080"
+  GIULIA_Service__SystemMonitorServiceEndpoint: "http://{{ include "vinna.fullname" . }}-sysmon:8080"
+
+  # the proxy URLs are required for the config service acting as service discovery
+  Giulia_Service__Proxy__Authority: {{ .Values.authority | quote }}
+  Giulia_Service__Proxy__ConfigurationServiceEndpoint: {{ include "vinna.externalUrl" (dict "host" (include "vinna.publicHost" .) "port" .Values.externalPort "path" .Values.runtime.pathBase) }}
+  Giulia_Service__Proxy__DocumentServiceEndpoint: {{ include "vinna.externalUrl" (dict "host" (include "vinna.publicHost" .) "port" .Values.externalPort "path" .Values.runtime.pathBase) }}
+  Giulia_Service__Proxy__ProcessServiceEndpoint: {{ include "vinna.externalUrl" (dict "host" (include "vinna.publicHost" .) "port" .Values.externalPort "path" .Values.runtime.pathBase) }}
+  {{- if .Values.sysmon.enabled }}
+  Giulia_Service__Proxy__SystemMonitorServiceEndpoint: {{ include "vinna.externalUrl" (dict "host" (include "vinna.publicHost" .) "port" .Values.externalPort "path" .Values.sysmon.pathBase) }}
+  {{- end }}
+
+  {{- with .Values.runtime.globalSystemMonitorUrl }}
+  # URL of the shared System Monitor, used by the Process Monitor (Vinna 4.2)
+  GIULIA_Service__SystemMonitor__GlobalSystemMonitorUrl: {{ . | quote }}
+  {{- end }}
+
+  GIULIA_Service__DatabaseProvider: {{ .Values.runtime.databaseProvider | quote }}
+  Giulia_Service__Logging__LogLevel: {{ .Values.runtime.logging.loglevel | default .Values.logging.loglevel | quote}}
+  GIULIA_Service__Logging__WriteToSystemMonitor: {{ .Values.sysmon.enabled | quote}}
+  GIULIA_Service__Logging__ConsoleFormatsCompactJson: {{ .Values.runtime.logging.writejson | default .Values.logging.writejson | quote}}
+  GIULIA_Service__Logging__WriteToFile: "false"
+  GIULIA_Service__Logging__HttpRequestLoggingIncludesQuery: {{ .Values.runtime.logging.httpRequestLoggingIncludesQuery | default .Values.logging.httpRequestLoggingIncludesQuery | quote}}
+  GIULIA_TESTING__DISABLESERVICEREGISTRATION: {{ not .Values.sysmon.enabled | quote }}
+  GIULIA_Debug__PrintConfigurations: {{ .Values.runtime.debug.printConfigs | quote }}
+  GIULIA_Debug__PrintSettings: {{ .Values.runtime.debug.printSettings | quote }}
+  GIULIA_Debug__TestDatabaseConnection: {{ .Values.runtime.debug.testDatabaseConnection | quote }}
+  {{- with (include "vinna.otelEnv" (merge (deepCopy (.Values.runtime.openTelemetry | default (dict))) (deepCopy ($.Values.openTelemetry | default (dict))))) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+  Giulia_SignalRBackplane__SignalRBackplaneEnabled: {{ include "vinna.backplaneEnabled" (dict "ctx" . "key" "runtime") | quote }}
+  Giulia_SignalRBackplane__BackplaneEndpoint: {{ include "vinna.backplaneEndpoint" (dict "ctx" . "key" "runtime" "prefix" "G_RuntimeSignalR_") | quote }}
+  {{- end }}

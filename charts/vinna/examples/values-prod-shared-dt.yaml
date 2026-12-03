@@ -1,0 +1,52 @@
+# PROD release: runtime side only. The designtime and Process Editor are shared and live in the TEST release.
+# helm install vinnaprod . -n vinna -f values-prod-shared-dt.yaml
+acceptEula: "y"
+authority: "https://vinna.example.com/auth"   # same authorization server as TEST
+setup:
+  auth_admin_client_id: "AdminClient"
+  auth_admin_client_secret: "change-me"
+
+designtime:
+  enabled: false
+processEditor:
+  enabled: false
+
+runtime:
+  enabled: true
+  name: "Prod"                                 # environment name shown in the designtime
+  pathBase: "/rt-prod"
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=rt_prod;Userid=vinna;Password=change-me;"
+  documentStorages:
+    - storageName: "DefaultDocStorage"
+      connectionString: "Host=postgresql;Port=5432;Database=vinna;Search Path=rt_doc1_prod;Userid=vinna;Password=change-me;"
+      provider: "postgresql"
+      isDefault: true
+processMonitor:
+  enabled: true
+  path: "/processmonitor-prod"
+
+sysmon:
+  enabled: true
+  pathBase: "/sysmon-prod"
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=sysmon_prod;Userid=vinna;Password=change-me;"
+systemMonitor:
+  enabled: true
+  path: "/systemmonitor-prod"
+
+activityServer:
+  default:
+    enabled: true
+
+# Same host as TEST, so PROD needs its own paths (TEST keeps /rt, /sysmon, /processmonitor, /systemmonitor).
+# They are set above with runtime/sysmon.pathBase and processMonitor/systemMonitor.path.
+ingress:
+  className: "cilium"        # or set ingress.enabled=false and use the gateway block below
+  hosts:
+    - vinna.example.com
+
+# Gateway API instead of Ingress (add to both releases):
+# ingress: { enabled: false }
+# gateway:
+#   enabled: true
+#   hostnames: [vinna.example.com]
+#   parentRefs: [{ name: shared-gateway, namespace: gateway-system, sectionName: https }]

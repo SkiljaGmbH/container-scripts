@@ -1,0 +1,37 @@
+{
+  "discoveryIntervalSeconds": 1800,
+  "autoCollect": true,
+  "defaultProvider": "EntraID",
+  "providers": [
+    {
+      "isEnabled": true,
+      "name": "EntraID",
+      "authority": "https://login.microsoftonline.com/abc-tenant_id-1234/v2.0/",
+      "metadataAddress": null,
+      "roleDiscoveryUrl": null,
+      "disableAutomaticRoleDisovery": false,
+      "idpType": "EntraID",
+      "clientId": "entra_id_client_id",
+      "clientSecret": "entra_id_client_secret",
+      "requireHttpsMetadata": false,
+      "nameClaimType": "name",
+      "roleClaimType": "roles",
+      "usernameClaimType": "preferred_username",
+      "getClaimsFromUserInfoEndpoint": true,
+      "scopes": ["profile"],
+      "claimMap": {
+        "mappings": [
+          {
+            "sourceType": "preferred_username",
+            "sourceValues": [
+              "admin@contoso.com",
+              "vinnaAdmins*@contoso.com"
+            ],
+            "targetType": "",
+            "targetValue": "administrator"
+          }
+        ]
+      }
+    }
+  ]
+}

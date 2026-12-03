@@ -1,0 +1,38 @@
+Authorization Server {{ .Chart.AppVersion }} release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+{{- $pb := include "auth-chart.pathBase" . }}
+{{- if or .Values.ingress.enabled .Values.gateway.enabled }}
+
+URL(s):
+{{- range .Values.ingress.hosts }}
+  https://{{ .host }}{{ $pb }}/
+{{- end }}
+{{- end }}
+
+Admin client (used by other applications for client auto-registration):
+{{- if .Values.auth.existingAdminClientSecret }}
+  taken from the existing Secret "{{ .Values.auth.existingAdminClientSecret }}"
+{{- else }}
+  client id: {{ .Values.auth.adminClient }}
+  secret:    kubectl get secret -n {{ .Release.Namespace }} {{ include "auth-chart.fullname" . }}-envvars -o jsonpath="{.data.AS_Service__CreateAdminClientSecret}" | base64 -d
+{{- end }}
+  The admin client is only created on the first start with an empty database.
+{{- if and .Values.auth.useDatabaseAsCertificateStore (not .Values.auth.existingCertificateMasterPasswordSecret) (not .Values.auth.certificateMasterPassword) }}
+
+BACK UP the certificate master password. Without it the certificates stored in the database cannot be decrypted:
+  kubectl get secret -n {{ .Release.Namespace }} {{ include "auth-chart.fullname" . }}-envvars -o jsonpath="{.data.AS_Service__CertificateMasterPassword}" | base64 -d
+{{- end }}
+{{- $idp := or .Values.auth.externalIdpConfigSecret (.Files.Get .Values.auth.externalIdpConfigFile) }}
+{{- if $idp }}
+
+External identity provider: configured from a file. The file is loaded on every start and overwrites the
+IdP configuration in the database - changes made in the UI are lost on the next restart while it is configured.
+{{- else }}
+
+No external identity provider file is configured. Sign in with the temporary setup user (see the Installation Guide)
+and configure an identity provider; the setup user stops working once an identity provider is configured.
+{{- end }}
+{{- if .Values.auth.containerStartupPassword }}
+
+WARNING: auth.containerStartupPassword is set. The username/password sign-in of the setup user stays enabled
+even when an external identity provider is configured. Remove the value after the initial setup.
+{{- end }}

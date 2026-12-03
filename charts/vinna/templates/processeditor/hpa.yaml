@@ -1,0 +1,33 @@
+{{- if and .Values.processEditor.enabled .Values.processEditor.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "vinna.fullname" . }}-pe
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "processEditor") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "vinna.fullname" . }}-pe
+  minReplicas: {{ .Values.processEditor.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.processEditor.autoscaling.maxReplicas }}
+  metrics:
+    {{- if .Values.processEditor.autoscaling.targetCPUUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.processEditor.autoscaling.targetCPUUtilizationPercentage }}
+    {{- end }}
+    {{- if .Values.processEditor.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.processEditor.autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
+{{- end }}

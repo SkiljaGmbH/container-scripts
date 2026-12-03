@@ -1,0 +1,9 @@
+apiVersion: v2
+name: authorizationserver
+description: Provisions and configures an Authorization Server for Vinna and Related Software
+
+type: application
+
+version: 0.10.1
+
+appVersion: "4.1"

@@ -1,0 +1,28 @@
+{{- if and .Values.designtime.enabled .Values.processEditor.enabled }}
+{{- if not (eq .Values.acceptEula "y") }}
+{{ fail "ERROR: You must accept the EULA by setting 'acceptEula: \"y\"', for example, in values.yaml" }}
+{{- end }}
+{{- $deploymentName := printf "%s-processeditor-config" (include "vinna.fullname" .) }}
+{{- $clientId := "" }}
+{{- if (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data }}
+  {{- $clientId = (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data.ProcessEditorClientId }}
+{{- else }}
+  {{- $clientId = .Values.processEditor.client_id | default (printf "%s-processeditor-%s" (include "vinna.fullname" .) (randAlphaNum 5)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $deploymentName }}
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+data:
+  ProcessEditorClientId: {{ $clientId | quote }}
+  config.json: |
+    {
+      "SessionUserKey": "GPD_Username",
+      "ClientId": "{{ $clientId }}",
+      "AuthnEndpoint": "{{ .Values.authority}}",
+      "DesignerServiceEndpoint": "{{ include "vinna.externalUrl" (dict "host" (include "vinna.publicHost" .) "port" .Values.externalPort "path" .Values.designtime.pathBase) }}",
+      "AvailableLanguages": ["en", "de"]
+    }
+{{- end }}

@@ -1,0 +1,240 @@
+# Default values for auth-chart.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# acceptEula must be set to "y" to accept the EULA. If not set to "y", the Authorization Server cannot start.
+acceptEula: "n"
+
+# This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+replicaCount: 1
+
+# This sets the container image more information can be found here: https://kubernetes.io/docs/concepts/containers/images/
+image:
+  registry: docker.io
+  repository: skilja/authorizationserver
+  # This sets the pull policy for images.
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: "4.1"
+  # Optional image digest (sha256:...). Rendered as repository:tag@digest, so the tag stays readable and the digest is what Kubernetes pulls.
+  digest: ""
+
+# This is for the secrets for pulling an image from a private repository more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
+imagePullSecrets: []
+# This is to override the chart name.
+nameOverride: ""
+fullnameOverride: ""
+
+# This section builds out the service account more information can be found here: https://kubernetes.io/docs/concepts/security/service-accounts/
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: true
+  # Automatically mount a ServiceAccount's API credentials? The Authorization Server does not use the Kubernetes API.
+  automount: false
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+
+# This is for setting Kubernetes Annotations to a Pod.
+# For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+podAnnotations: {}
+# This is for setting Kubernetes Labels to a Pod.
+# For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+podLabels: {}
+
+# Security contexts for the server pod and the init jobs. The defaults meet PodSecurity "restricted";
+# the image runs as a non-root user, so no runAsUser is needed. Set to {} only if your cluster requires otherwise.
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+
+# This is for setting up a service more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/
+service:
+  # This sets the service type more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/#publishing-services-service-types
+  type: ClusterIP
+  # This sets the ports more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/#field-spec-ports
+  port: 8080
+
+# This block is for setting up the ingress for more information can be found here: https://kubernetes.io/docs/concepts/services-networking/ingress/
+# The Authorization Server serves its own path base (auth.pathBase), so no rewrite rule is needed in the ingress or route.
+# The paths below must start with auth.pathBase. No controller specific annotations are required (works with ALB, Traefik, Cilium, nginx, ...).
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}
+  hosts:
+    - host: auth.example.com
+      paths:
+        - path: /auth
+          pathType: Prefix
+  # TLS is usually terminated by the ingress controller / load balancer; set only if the ingress needs a TLS secret.
+  tls: []
+  # - secretName: tls-secret
+  #   hosts:
+  #     - auth.example.com
+
+# Gateway API as an alternative to the Ingress. The Gateway itself (listener, TLS certificate) is provided by the cluster.
+# One HTTPRoute is created per entry of ingress.hosts, so hosts and paths are configured only once.
+# Ingress and Gateway API are mutually exclusive: set ingress.enabled to false when gateway.enabled is true.
+gateway:
+  enabled: false
+  # parentRefs lists the Gateway listeners the route attaches to (required if enabled).
+  parentRefs: []
+  # - name: main
+  #   namespace: gateway-system
+  #   sectionName: https
+  annotations: {}
+
+# forwardedHeaders controls which proxies may send X-Forwarded-* headers (AS_Service__Proxy__*).
+# Container default: accept from all. For production set acceptFromAll false and list the proxy networks and public host names;
+# the lists only take effect with acceptFromAll false. The proxy must send X-Forwarded-Proto and X-Forwarded-Host.
+forwardedHeaders:
+  acceptFromAll: true
+  forwardLimit: ""           # default 1
+  knownNetworks: []          # e.g. ["10.244.0.0/16"]
+  knownProxies: []           # e.g. ["10.0.0.10"]
+  allowedForwardedHosts: []  # e.g. ["auth.example.com"]
+
+# env adds plain environment variables to the deployment and the init jobs, e.g. to trust an own CA
+# (mount the PEM file via volumes / volumeMounts):
+#   env:
+#     - name: SSL_CERT_FILE
+#       value: /certs/ca.crt
+env: []
+
+resources: {}
+  # We usually recommend not to specify default resources and to leave this as a conscious
+  # choice for the user. This also increases chances charts run on environments with little
+  # resources, such as Minikube. If you do want to specify resources, uncomment the following
+  # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
+  # limits:
+  #   cpu: 100m
+  #   memory: 128Mi
+  # requests:
+  #   cpu: 100m
+  #   memory: 128Mi
+
+# This is to setup the liveness and readiness probes more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+livenessProbe:
+  httpGet:
+    path: /health/live
+    port: http
+readinessProbe:
+  httpGet:
+    path: /health/ready
+    port: http
+
+# This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 100
+  targetCPUUtilizationPercentage: 80
+  # targetMemoryUtilizationPercentage: 80
+
+# Additional volumes on the output Deployment definition.
+volumes: []
+# - name: foo
+#   secret:
+#     secretName: mysecret
+#     optional: false
+
+# Additional volumeMounts on the output Deployment definition.
+volumeMounts: []
+# - name: foo
+#   mountPath: "/etc/foo"
+#   readOnly: true
+
+nodeSelector: {}
+
+tolerations: []
+
+affinity: {}
+
+# certificates are used to provide the encryption and signing certificates for the Authorization Server. If a file does not exist on one of the given paths, Authorization Server creates a temporary certificate. For production, provide valid certificates.
+certificates:
+  # dataProtectionCertificate is the path to the data protection certificate. This certificate is used to encrypt the data protection keys.
+  dataProtectionCertificate: "files/data_protection_cert.pfx"
+  # signingCertificate is the path to the signing certificate. This certificate is used to sign the JWT tokens.
+  signingCertificate: "files/oidc-signing.pfx"
+  # encryptionCertificate is the path to the encryption certificate. This certificate is used to encrypt the tokens.
+  encryptionCertificate: "files/oidc-encryption.pfx"
+
+auth:
+  # adminClient is the name of the default administrative client registration. This client can be given to other applications to register their custom app clients.
+  adminClient: "AdminClient"
+  # adminSecret is the client secret for the default administrative client registration. Leave it empty to generate a random secret;
+  # it is kept stable across upgrades and can be read from the Secret <release>-envvars (key AS_Service__CreateAdminClientSecret).
+  # The admin client is only created on the first start of an empty database; changing these values later does not change the client.
+  adminSecret: ""
+  # existingAdminClientSecret: name of an existing Secret with the keys AS_Service__CreateAdminClientID and AS_Service__CreateAdminClientSecret.
+  # Replaces adminClient / adminSecret.
+  existingAdminClientSecret: ""
+  # The databaseProvider can be "postgresql", "mssql" or "sqlite" (Oracle is no longer supported since 4.1). "sqlite" is for local tests only:
+  # a single pod, and data is not persisted.
+  databaseProvider: "postgresql"
+  # databaseConnectionStringSqlite is only used if databaseProvider is set to "sqlite". Since this database is not persisted, it does not need to be changed.
+  databaseConnectionStringSqlite: "Data Source=/data/auth.db"
+  # databaseConnectionStringMssql is only used if databaseProvider is set to "mssql". This connection string is used to connect to a Microsoft SQL Server database.
+  databaseConnectionStringMssql: "Server=mssql-server;Database=auth;User Id=sa;Password=your_password;"
+  # databaseConnectionStringPostgresql is only used if databaseProvider is set to "postgresql". This connection string is used to connect to a PostgreSQL database.
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=auth;Search Path=auth;Userid=auth;Password=<password>;Pooling=true;MinPoolSize=1;MaxPoolSize=20;Timeout=15;SslMode=Disable;"
+  # existingDatabaseConnectionStringSecret: name of an existing Secret with the key AS_ConnectionStrings__<provider>
+  # (e.g. AS_ConnectionStrings__postgresql). Replaces the connection string values above.
+  existingDatabaseConnectionStringSecret: ""
+  # Database initialization pre-install job makes sure the database is initialized. Automatic migration on normal startup is not needed.
+  automaticDatabaseMigration: false
+  # pathBase sets the sub path under which the Authorization Server is reachable, e.g. https://example.com/auth -> "/auth".
+  # It must match the path in ingress.hosts. Empty = the server is reached at the root of its host.
+  pathBase: "/auth"
+  # allowRestarts is used to allow the application to restart itself, for example, to reload the external IDP settings. This option is only exposed for administrators in the about panel. It is mainly for testing purposes.
+  allowRestarts: false
+  # seedDataFile is the path to the seed data file. This file is used to insert client registrations into the database. The file must be in JSON format.
+  seedDataFile: "files/client_registration_seeding_defaults.json"
+  # externalIdpConfiguration is the path to the external identity provider configuration json file. This configuration is used to configure the external identity provider, but is only used if the file exists
+  externalIdpConfigFile: "files/external_idp_config.json"
+  # externalIdpConfigSecret: name of an existing Secret with the key external-idp-config.json. Keeps the IdP client secret out of the chart.
+  # Takes precedence over externalIdpConfigFile.
+  # Note (4.1): the file is loaded on EVERY start and overwrites the IdP configuration in the database. Changes made in the UI are lost
+  # on the next pod restart as long as the file is configured. Remove it after the initial setup if you manage the IdP in the UI.
+  externalIdpConfigSecret: ""
+  # Use database as a certificate store
+  useDatabaseAsCertificateStore: true
+  # Certificate master password for storing certificates in database. Required if using database as a certificate store. 
+  # Will be automatically generated on the first install if not set and kept stable across upgrades.
+  # Back it up: without it, the certificates stored in the database cannot be decrypted.
+  certificateMasterPassword: ""
+  # existingCertificateMasterPasswordSecret: name of an existing Secret with the key AS_Service__CertificateMasterPassword.
+  existingCertificateMasterPasswordSecret: ""
+  # containerStartupPassword sets CONTAINER_STARTUP_PWD, the password of the temporary setup user (user name: see Installation Guide).
+  # Empty (recommended) = product default: the setup user only works as long as no external identity provider is configured.
+  # Any other value keeps the username/password sign-in enabled permanently, even with an external identity provider - not recommended.
+  containerStartupPassword: ""
+  # logLevel specifies the verbosity level of application logging. Possible values include "verbose", "debug", "information", "warning", and "error".
+  # Set to "debug" for detailed logs, or "error" for minimal output.
+  logLevel: "Warning"
+  logging:
+    writeToConsole: true
+    consoleCompactJson: false
+    writeToFile: true
+    httpRequestLoggingIncludesQuery: false
+    # logPII enables logging of personal identifiable information. Keep false unless needed for troubleshooting.
+    logPII: false
+  # metrics exports ASP.NET Core metrics to an OpenTelemetry collector when otlpEndpoint is set.
+  metrics:
+    otlpEndpoint: ""        # e.g. http://otel-collector.observability:4317
+    aspNetCoreMetricsEnabled: true
+  
+setup:
+  # keepJobs is used to keep the jobs that are created during the setup process. This is useful for debugging installation issues.
+  keepJobs: false
+  

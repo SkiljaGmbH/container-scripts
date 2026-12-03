@@ -1,0 +1,43 @@
+# TEST release: runtime "Test" + process monitor + sysmon + activity server only.
+# Designtime and Process Editor are NOT deployed here, they live in the PROD release,
+# which registers this runtime through designtime.additionalEnvironments.
+# helm install vinnatest . -n vinna -f examples/values-test.yaml
+# Both releases share host and authority, so TEST uses its own paths and its own schemas.
+acceptEula: "y"
+authority: "https://vinna.example.com/auth"
+setup:
+  auth_admin_client_id: "AdminClient"
+  auth_admin_client_secret: "change-me"
+
+designtime:
+  enabled: false
+processEditor:
+  enabled: false
+
+runtime:
+  enabled: true
+  name: "Test"
+  pathBase: "/rt-test"
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=rt_test;Userid=vinna;Password=change-me;"
+  documentStorages:
+    - storageName: "DefaultDocStorage"
+      connectionString: "Host=postgresql;Port=5432;Database=vinna;Search Path=rt_doc1_test;Userid=vinna;Password=change-me;"
+      provider: "postgresql"
+      isDefault: true
+
+processMonitor:
+  enabled: true
+  path: "/processmonitor-test"
+
+sysmon:
+  enabled: true
+  pathBase: "/sysmon-test"
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=sysmon_test;Userid=vinna;Password=change-me;"
+
+systemMonitor:
+  enabled: false
+
+ingress:
+  className: "nginx"
+  hosts:
+    - vinna.example.com

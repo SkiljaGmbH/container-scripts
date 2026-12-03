@@ -1,0 +1,66 @@
+# Additional environment without designtime ("Test"), using the designtime of an existing release ("vinna").
+# Tested pattern: existing Secrets only (no passwords in the values), shared Authorization Server and admin client,
+# same host as the main release with its own paths, Gateway API.
+#
+# Prerequisites (same namespace as the main release):
+#   - Secret "vinna-test-db" with the keys runtime / sysmon / docstorage (connection strings to own schemas,
+#     e.g. rt_test, sysmon_test, rt_doc1_test; the schemas are created by the migration)
+#   - Secret "auth-admin-client" of the Authorization Server chart (admin client)
+#
+# 1. Install this release:
+#      helm upgrade --install vinnatest . -n vinna -f examples/values-additional-environment.yaml
+# 2. Register it in the main release (its values) and upgrade the main release; the designtime restarts and registers it:
+#      designtime:
+#        additionalEnvironments:
+#          - name: "Test"                                    # = runtime.name below
+#            internalUri: "http://vinnatest-rt.vinna.svc:8080"   # <this release>-rt.<namespace>.svc:8080
+# 3. License the new environment in the Process Editor (Environments: own system identifier).
+acceptEula: "y"
+authority: "https://vinna.example.com/auth"   # same Authorization Server as the main release
+
+setup:
+  existingSecret: "auth-admin-client"
+  existingSecretIdKey: "AS_Service__CreateAdminClientID"
+  existingSecretSecretKey: "AS_Service__CreateAdminClientSecret"
+
+# no designtime / Process Editor in this release
+designtime:
+  enabled: false
+processEditor:
+  enabled: false
+
+runtime:
+  name: "Test"                  # environment name; must match additionalEnvironments[].name of the main release
+  pathBase: "/rt-test"
+  existingSecret: "vinna-test-db"
+  existingSecretKey: "runtime"
+  documentStorages:
+    - storageName: "DefaultDocStorage"
+      existingSecret: "vinna-test-db"
+      existingSecretKey: "docstorage"
+      provider: "postgresql"
+      isDefault: true
+
+sysmon:
+  pathBase: "/sysmon-test"
+  existingSecret: "vinna-test-db"
+  existingSecretKey: "sysmon"
+
+processMonitor:
+  path: "/processmonitor-test"
+systemMonitor:
+  path: "/systemmonitor-test"
+
+ingress:
+  enabled: false
+gateway:
+  enabled: true
+  hostnames:
+    - vinna.example.com
+  parentRefs:
+    - name: shared-gateway
+      namespace: gateway-system
+      sectionName: https
+
+activityServer:
+  default: {}

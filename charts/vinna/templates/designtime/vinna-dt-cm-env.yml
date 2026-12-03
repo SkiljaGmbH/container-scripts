@@ -1,0 +1,70 @@
+{{- if .Values.designtime.enabled }}
+{{- if not (eq .Values.acceptEula "y") }}
+{{ fail "ERROR: You must accept the EULA by setting 'acceptEula: \"y\"', for example, in values.yaml" }}
+{{- end }}
+{{- /*
+*/}}
+{{- $deploymentName := printf "%s-dt-envvars" (include "vinna.fullname" .) }}
+{{- $clientId := "" }}
+{{- if (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data }}
+  {{- $clientId = (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data.GIULIA_Service__ClientId }}
+{{- else }}
+  {{- $clientId = .Values.designtime.client_id | default (printf "%s-designtimeSvc-%s" (include "vinna.fullname" .) (randAlphaNum 5)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $deploymentName }}
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "designtime") | nindent 4 }}
+data:
+  ACCEPT_EULA: {{ .Values.acceptEula | quote }}
+  GIULIA_Service__ClientId: {{  $clientId | quote }}
+  GIULIA_TRUSTED_CERTIFICATES: {{ join "," .Values.trustedCertHashes | quote}}
+  GIULIA_TRUST_SERVER_CERTIFICATES: {{ .Values.trustSslCertificates | quote }}
+  {{- if .Values.designtime.pathBase }}
+  GIULIA_Service__PathBase: {{ .Values.designtime.pathBase | quote }}
+  {{- end }}
+  GIULIA_Service__Authority: {{ .Values.authority | quote }}
+  {{- with (include "vinna.proxyEnv" .Values.forwardedHeaders) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+  # own endpoint via the Service DNS name, localhost would point other pods to themselves
+  GIULIA_Service__DesignerServiceEndpoint: "http://{{ include "vinna.fullname" . }}-dt:8080"
+  GIULIA_Service__DatabaseProvider: {{ .Values.designtime.databaseProvider | quote }}
+  {{- /* Environments: the local runtime of this release first, then runtimes of other releases (e.g. TEST) */}}
+  {{- $envIndex := 0 }}
+  {{- if .Values.runtime.enabled }}
+  GIULIA_Service__EnvironmentRegistration__Environments__{{ $envIndex }}__Name: {{ .Values.runtime.name | quote }}
+  GIULIA_Service__EnvironmentRegistration__Environments__{{ $envIndex }}__InternalUri: {{ printf "http://%s-rt:8080" (include "vinna.fullname" $) | quote }}
+  {{- $envIndex = add $envIndex 1 }}
+  {{- end }}
+  {{- with .Values.designtime.environmentRegistration.startupDelaySeconds }}
+  GIULIA_Service__EnvironmentRegistration__StartupDelaySeconds: {{ . | quote }}
+  {{- end }}
+  {{- with .Values.designtime.environmentRegistration.retries }}
+  GIULIA_Service__EnvironmentRegistration__Retries: {{ . | quote }}
+  {{- end }}
+  {{- range .Values.designtime.additionalEnvironments }}
+  GIULIA_Service__EnvironmentRegistration__Environments__{{ $envIndex }}__Name: {{ .name | quote }}
+  GIULIA_Service__EnvironmentRegistration__Environments__{{ $envIndex }}__InternalUri: {{ .internalUri | quote }}
+  {{- with .clientId }}
+  # only needed when the environment uses a different Authorization Server; the secret is in the dt Secret
+  GIULIA_Service__EnvironmentRegistration__Environments__{{ $envIndex }}__ClientId: {{ . | quote }}
+  {{- end }}
+  {{- $envIndex = add $envIndex 1 }}
+  {{- end }}
+  GIULIA_Service__Logging__LogLevel: {{ .Values.designtime.logging.loglevel | default .Values.logging.loglevel | quote}}
+  GIULIA_Service__Logging__ConsoleFormatsCompactJson: {{ .Values.designtime.logging.writejson | default .Values.logging.writejson | quote}}
+  GIULIA_Service__Logging__WriteToFile: "false"
+  GIULIA_Service__Logging__HttpRequestLoggingIncludesQuery: {{ .Values.designtime.logging.httpRequestLoggingIncludesQuery | default .Values.logging.httpRequestLoggingIncludesQuery | quote}}
+  GIULIA_Debug__PrintConfigurations: {{ .Values.designtime.debug.printConfigs | quote }}
+  GIULIA_Debug__PrintSettings: {{ .Values.designtime.debug.printSettings | quote }}
+  GIULIA_Debug__TestDatabaseConnection: {{ .Values.designtime.debug.testDatabaseConnection | quote }}
+  {{- with (include "vinna.otelEnv" (merge (deepCopy (.Values.designtime.openTelemetry | default (dict))) (deepCopy ($.Values.openTelemetry | default (dict))))) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+  GIULIA_SignalRBackplane__SignalRBackplaneEnabled: {{ include "vinna.backplaneEnabled" (dict "ctx" . "key" "designtime") | quote }}
+  GIULIA_SignalRBackplane__BackplaneEndpoint: {{ include "vinna.backplaneEndpoint" (dict "ctx" . "key" "designtime" "prefix" "G_DesigntimeSignalR_") | quote }}
+{{- end }}

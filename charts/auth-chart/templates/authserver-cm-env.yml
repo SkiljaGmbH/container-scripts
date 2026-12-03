@@ -1,0 +1,76 @@
+{{/*
+Generates the content for configuration data
+*/}}
+{{- define "as.config.content" -}}
+data:
+  ACCEPT_EULA: {{ .Values.acceptEula | quote }}
+  AS_Service__DatabaseProvider: {{ .Values.auth.databaseProvider | quote }}
+  {{- with (include "auth-chart.pathBase" .) }}
+  AS_Service__PathBase: {{ . | quote }}
+  {{- end }}
+  {{- $l := .Values.auth.logging | default (dict) }}
+  AS_Service__Logging__LogLevel: {{ .Values.auth.logLevel | quote }}
+  AS_Service__Logging__WriteToConsole: {{ ne $l.writeToConsole false | quote }}
+  AS_Service__Logging__ConsoleFormatsCompactJson: {{ $l.consoleCompactJson | default false | quote }}
+  AS_Service__Logging__WriteToFile: {{ ne $l.writeToFile false | quote }}
+  AS_Service__Logging__WriteToFilePath: "/var/tmp/log/authserver.log"
+  AS_Service__Logging__HttpRequestLoggingIncludesQuery: {{ $l.httpRequestLoggingIncludesQuery | default false | quote }}
+  AS_Service__Logging__LogPII: {{ $l.logPII | default false | quote }}
+  {{- with .Values.auth.metrics }}
+  {{- if .otlpEndpoint }}
+  AS_Service__Metrics__OtlpEndpoint: {{ .otlpEndpoint | quote }}
+  AS_Service__Metrics__AspNetCoreMetricsEnabled: {{ ne .aspNetCoreMetricsEnabled false | quote }}
+  {{- end }}
+  {{- end }}
+  {{- $f := .Values.forwardedHeaders | default (dict) }}
+  AS_Service__Proxy__AcceptFromAll: {{ ne $f.acceptFromAll false | quote }}
+  {{- with $f.forwardLimit }}
+  AS_Service__Proxy__ForwardLimit: {{ . | quote }}
+  {{- end }}
+  {{- range $i, $v := ($f.knownNetworks | default (list)) }}
+  AS_Service__Proxy__KnownNetworks__{{ $i }}: {{ $v | quote }}
+  {{- end }}
+  {{- range $i, $v := ($f.knownProxies | default (list)) }}
+  AS_Service__Proxy__KnownProxies__{{ $i }}: {{ $v | quote }}
+  {{- end }}
+  {{- range $i, $v := ($f.allowedForwardedHosts | default (list)) }}
+  AS_Service__Proxy__AllowedForwardedHosts__{{ $i }}: {{ $v | quote }}
+  {{- end }}
+  AS_Service__AllowRestarts: {{ .Values.auth.allowRestarts | quote }}
+  AS_Service__UseDatabaseAsCertificateStore: {{ .Values.auth.useDatabaseAsCertificateStore | quote }}
+  AS_Service__AuthCertificates__Style: "persisted"
+  AS_Service__AuthCertificates__Autocreate: "true"
+  AS_Service__AuthCertificates__AutocreatedCertificateNotAfterDays: "20000"
+  AS_Service__DataProtection__PersistKeysInDatabase: "true"
+  AS_Service__DataProtection__Autocreate: "true"
+  AS_Service__DataProtection__AutocreatedCertificateNotAfterDays: "20000"
+  AS_Service__AuthCertificates__EncryptionCertificates__0__Path: "{{ if .Files.Get .Values.certificates.encryptionCertificate }}/etc/secrets/{{ else }}/tmp/{{ end }}oidc-encryption.pfx"
+  AS_Service__AuthCertificates__SigningCertificates__0__Path: "{{ if .Files.Get .Values.certificates.signingCertificate }}/etc/secrets/{{ else }}/tmp/{{ end }}oidc-signing.pfx"
+  AS_Service__DataProtection__ProtectKeysFile: "{{ if .Files.Get .Values.certificates.dataProtectionCertificate }}/etc/secrets/{{ else }}/tmp/{{ end }}data-protection.pfx" 
+  {{- if .Files.Get .Values.auth.seedDataFile }}
+  AS_Service__SeedDataFile: "/etc/secrets/seed-data.json"
+  {{- end }}
+  {{- if or .Values.auth.externalIdpConfigSecret (.Files.Get .Values.auth.externalIdpConfigFile) }}
+  AS_Service__AuthenticationProviderSource__Filepath: "/etc/secrets/external-idp-config.json"
+  {{- end }}
+{{- end -}}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-envvars" (include "auth-chart.fullname" .) }}
+  labels:
+    {{- include "auth-chart.labels" . | nindent 4 }}
+{{ include "as.config.content" . }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ printf "%s-pre-install-envvars" (include "auth-chart.fullname" .) }}
+  labels:
+    {{- include "auth-chart.labels" . | nindent 4 }}
+  annotations:
+    "helm.sh/hook": pre-install,pre-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation{{ if not .Values.setup.keepJobs }},hook-succeeded{{ end }}
+    "helm.sh/hook-weight": "-1"
+{{ include "as.config.content" . }}

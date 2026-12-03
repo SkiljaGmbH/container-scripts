@@ -1,0 +1,44 @@
+Vinna {{ .Chart.AppVersion }} release "{{ .Release.Name }}" in namespace "{{ .Release.Namespace }}".
+{{- if .Values.trustSslCertificates }}
+
+WARNING: trustSslCertificates is true. All services and setup jobs accept ANY TLS certificate
+when they call the Authorization Server ({{ .Values.authority }}), including expired, self-signed
+or wrong-host certificates. Client secrets and tokens are sent over this connection.
+Use this only for lab setups. For production set trustSslCertificates=false and, for an own CA
+or a self-signed certificate, add its thumbprint to trustedCertHashes.
+{{- end }}
+{{- $anyAs := false }}
+{{- range (include "vinna.activityServers" $ | fromYamlArray) }}{{- if .enabled }}{{- $anyAs = true }}{{- end }}{{- end }}
+{{- if and .Release.IsUpgrade .Values.runtime.enabled $anyAs }}
+
+UPGRADE NOTE (Vinna 4.2): the setup jobs create Authorization Server clients but never change existing ones.
+If this release was installed with Vinna 4.1 or older, open the Authorization Server and set
+"Allow introspection" = Yes for the client of each activity server:
+{{- range (include "vinna.activityServers" $ | fromYamlArray) }}
+{{- if .enabled }}
+  - activity server "{{ .name }}": client id in ConfigMap {{ include "vinna.fullname" $ }}-activityserver-{{ .name }}-envvars (key GIULIA_Service__ClientId)
+{{- end }}
+{{- end }}
+Without it, manually triggering a time driven activity in the Process Monitor fails with HTTP 400.
+Look up a client id with:
+  kubectl get configmap -n {{ .Release.Namespace }} {{ include "vinna.fullname" . }}-activityserver-<name>-envvars -o jsonpath="{.data.GIULIA_Service__ClientId}"
+{{- end }}
+
+{{- /* environment name vs. connection strings: hint only, naming conventions differ */}}
+{{- if .Values.runtime.enabled }}
+{{- $env := lower .Values.runtime.name }}
+{{- $miss := list }}
+{{- range $key := list "runtime" "sysmon" }}
+{{- $m := index $.Values $key }}
+{{- if and $m.enabled (not $m.existingSecret) }}
+{{- $cs := "" }}
+{{- if eq $m.databaseProvider "mssql" }}{{ $cs = $m.databaseConnectionStringMssql }}{{ else }}{{ $cs = $m.databaseConnectionStringPostgresql }}{{ end }}
+{{- if not (contains $env (lower ($cs | default ""))) }}{{ $miss = append $miss $key }}{{ end }}
+{{- end }}
+{{- end }}
+{{- with $miss }}
+
+CHECK: the environment name "{{ $.Values.runtime.name }}" does not appear in the database connection string of: {{ join ", " . }}.
+Make sure this release does not write into the databases of another environment.
+{{- end }}
+{{- end }}

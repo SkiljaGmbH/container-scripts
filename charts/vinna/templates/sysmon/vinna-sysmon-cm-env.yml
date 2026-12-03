@@ -1,0 +1,55 @@
+{{- if .Values.runtime.enabled }}
+{{- if .Values.sysmon.enabled }}
+{{- if not (eq .Values.acceptEula "y") }}
+{{ fail "ERROR: You must accept the EULA by setting 'acceptEula: \"y\"', for example, in values.yaml" }}
+{{- end }}
+{{- $deploymentName := printf "%s-sysmon-envvars" (include "vinna.fullname" .) }}
+{{- $clientId := "" }}
+{{- if (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data }}
+  {{- $clientId = (lookup "v1" "ConfigMap" .Release.Namespace $deploymentName).data.GIULIA_Service__ClientId }}
+{{- else }}
+  {{- $clientId = .Values.sysmon.client_id | default (printf "%s-sysmonSvc-%s" (include "vinna.fullname" .) (randAlphaNum 5)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $deploymentName }}
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "sysmon") | nindent 4 }}
+data:
+  ACCEPT_EULA: {{ .Values.acceptEula | quote }}
+  GIULIA_Service__ClientId: {{ $clientId | quote }}
+  GIULIA_TRUSTED_CERTIFICATES: {{ join "," .Values.trustedCertHashes | quote}}
+  GIULIA_TRUST_SERVER_CERTIFICATES: {{ .Values.trustSslCertificates | quote }}
+  {{- if .Values.sysmon.pathBase }}
+  GIULIA_Service__PathBase: {{ .Values.sysmon.pathBase | quote }}
+  {{- end }}
+  GIULIA_Service__Authority: {{ .Values.authority | quote }}
+  {{- with (include "vinna.proxyEnv" .Values.forwardedHeaders) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+  GIULIA_Service__ConfigurationServiceEndpoint: "http://{{ include "vinna.fullname" . }}-rt:8080"
+  # own endpoint via the Service DNS name, localhost would point other pods to themselves
+  GIULIA_Service__SystemMonitorServiceEndpoint: "http://{{ include "vinna.fullname" . }}-sysmon:8080"
+  GIULIA_Service__DatabaseProvider: {{ .Values.sysmon.databaseProvider | quote }}
+  {{- /* service names of the activity servers, used by the System Monitor service to query their work loads */}}
+  {{- $launchers := list }}
+  {{- range (include "vinna.activityServers" $ | fromYamlArray) }}{{- if .enabled }}{{- $launchers = append $launchers (printf "%s-activityserver-%s" (include "vinna.fullname" $) .name) }}{{- end }}{{- end }}
+  {{- with (.Values.sysmon.activityLauncherServices | default (join "," $launchers)) }}
+  GIULIA_Service__SystemMonitor__ActivityLauncherServices: {{ . | quote }}
+  {{- end }}
+  Giulia_Service__Logging__LogLevel: {{ .Values.sysmon.logging.loglevel | default .Values.logging.loglevel | quote}}
+  GIULIA_Service__Logging__WriteToSystemMonitor: {{ .Values.sysmon.enabled | quote}}
+  GIULIA_Service__Logging__ConsoleFormatsCompactJson: {{ .Values.sysmon.logging.writejson | default .Values.logging.writejson | quote}}
+  GIULIA_Service__Logging__WriteToFile: "false"
+  GIULIA_Service__Logging__HttpRequestLoggingIncludesQuery: {{ .Values.sysmon.logging.httpRequestLoggingIncludesQuery | default .Values.logging.httpRequestLoggingIncludesQuery | quote}}
+  GIULIA_TESTING__DISABLESERVICEREGISTRATION: {{ not .Values.sysmon.enabled | quote }}
+  GIULIA_Debug__PrintConfigurations: {{ .Values.sysmon.debug.printConfigs | quote }}
+  GIULIA_Debug__PrintSettings: {{ .Values.sysmon.debug.printSettings | quote }}
+  GIULIA_Debug__TestDatabaseConnection: {{ .Values.sysmon.debug.testDatabaseConnection | quote }}
+  {{- with (include "vinna.otelEnv" (merge (deepCopy (.Values.sysmon.openTelemetry | default (dict))) (deepCopy ($.Values.openTelemetry | default (dict))))) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+{{- end }}
+{{- end }}

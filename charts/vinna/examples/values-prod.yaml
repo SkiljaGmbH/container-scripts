@@ -1,0 +1,46 @@
+# PROD release: designtime + editor, runtime "Prod", monitors, activity server.
+# Also registers the TEST runtime (separate release, see values-test.yaml) in the designtime.
+# helm install vinna . -n vinna -f examples/values-prod.yaml
+acceptEula: "y"
+authority: "https://vinna.example.com/auth"
+setup:
+  auth_admin_client_id: "AdminClient"
+  auth_admin_client_secret: "change-me"
+
+designtime:
+  enabled: true
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=dt;Userid=vinna;Password=change-me;"
+  additionalEnvironments:
+    - name: "Test"
+      # <fullname of the test release>-rt: release "vinnatest" contains "vinna", so the fullname is "vinnatest"
+      internalUri: "http://vinnatest-rt.vinna.svc:8080"
+
+processEditor:
+  enabled: true
+
+runtime:
+  enabled: true
+  name: "Prod"
+  pathBase: "/rt"
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=rt;Userid=vinna;Password=change-me;"
+  documentStorages:
+    - storageName: "DefaultDocStorage"
+      connectionString: "Host=postgresql;Port=5432;Database=vinna;Search Path=rt_doc1;Userid=vinna;Password=change-me;"
+      provider: "postgresql"
+      isDefault: true
+
+processMonitor:
+  enabled: true
+
+sysmon:
+  enabled: true
+  pathBase: "/sysmon"
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=sysmon;Userid=vinna;Password=change-me;"
+
+systemMonitor:
+  enabled: true
+
+ingress:
+  className: "nginx"
+  hosts:
+    - vinna.example.com

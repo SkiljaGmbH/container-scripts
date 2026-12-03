@@ -1,0 +1,159 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "auth-chart.fullname" . }}
+  labels:
+    {{- include "auth-chart.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "auth-chart.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      labels:
+        {{- include "auth-chart.labels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "auth-chart.serviceAccountName" . }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ .Chart.Name }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "auth-chart.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.service.port }}
+              protocol: TCP
+          envFrom:
+            {{- include "auth-chart.envFrom" (dict "ctx" . "cmName" (printf "%s-envvars" (include "auth-chart.fullname" .)) "secretName" (printf "%s-envvars" (include "auth-chart.fullname" .))) | nindent 12 }}
+          {{- with .Values.env }}
+          env:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            {{- if .Files.Get .Values.certificates.dataProtectionCertificate }}
+            - name: secrets-volume-dataprotection
+              mountPath: /etc/secrets/data-protection.pfx
+              subPath: data-protection.pfx
+            {{- end }}
+            {{- if .Files.Get .Values.certificates.signingCertificate }}
+            - name: secrets-volume-signing
+              mountPath: /etc/secrets/oidc-signing.pfx
+              subPath: oidc-signing.pfx
+            {{- end }}
+            {{- if .Files.Get .Values.certificates.encryptionCertificate }}
+            - name: secrets-volume-encryption
+              mountPath: /etc/secrets/oidc-encryption.pfx
+              subPath: oidc-encryption.pfx
+            {{- end }}
+            {{- if or .Values.auth.externalIdpConfigSecret (.Files.Get .Values.auth.externalIdpConfigFile) }}
+            - name: secrets-volume-external-idp
+              mountPath: /etc/secrets/external-idp-config.json
+              subPath: external-idp-config.json
+            {{- end }}
+            {{- if .Files.Get .Values.auth.seedDataFile }}
+            - name: secrets-volume-seed-data
+              mountPath: /etc/secrets/seed-data.json
+              subPath: seed-data.json
+            {{- end }}
+            {{- with .Values.volumeMounts }}
+              {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        {{- if .Files.Get .Values.certificates.dataProtectionCertificate }}
+        - name: secrets-volume-dataprotection
+          projected:
+            sources:
+            - secret:
+                name: {{ printf "%s-dataprotection-cert" (include "auth-chart.fullname" .) }}
+                items:
+                - key: cert
+                  path: data-protection.pfx
+        {{- end }}
+        {{- if .Files.Get .Values.certificates.signingCertificate }}
+        - name: secrets-volume-signing
+          projected:
+            sources:
+            - secret:
+                name: {{ printf "%s-signing-cert" (include "auth-chart.fullname" .) }}
+                items:
+                - key: cert
+                  path: oidc-signing.pfx
+        {{- end }}
+        {{- if .Files.Get .Values.certificates.encryptionCertificate }}
+        - name: secrets-volume-encryption
+          projected:
+            sources:
+            - secret:
+                name: {{ printf "%s-encryption-cert" (include "auth-chart.fullname" .) }}
+                items:
+                - key: cert
+                  path: oidc-encryption.pfx
+        {{- end }}
+        {{- if or .Values.auth.externalIdpConfigSecret (.Files.Get .Values.auth.externalIdpConfigFile) }}
+        - name: secrets-volume-external-idp
+          projected:
+            sources:
+            - secret:
+                name: {{ .Values.auth.externalIdpConfigSecret | default (printf "%s-external-idp-config" (include "auth-chart.fullname" .)) }}
+                items:
+                - key: external-idp-config.json
+                  path: external-idp-config.json
+        {{- end }}
+        {{- if .Files.Get .Values.auth.seedDataFile }}
+        - name: secrets-volume-seed-data
+          projected:
+            sources:
+            - secret:
+                name: {{ printf "%s-seed-data-config" (include "auth-chart.fullname" .) }}
+                items:
+                - key: seed-data.json
+                  path: seed-data.json
+        {{- end }}
+      {{- with .Values.volumes }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

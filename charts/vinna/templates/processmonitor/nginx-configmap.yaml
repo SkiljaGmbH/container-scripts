@@ -1,0 +1,31 @@
+{{- if and .Values.runtime.enabled .Values.processMonitor.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "vinna.fullname" . }}-pm-nginx
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "processMonitor") | nindent 4 }}
+data:
+  default.conf: |
+    server {
+        listen 8080;
+        server_name localhost;
+        root /app/html;
+        # redirects are issued relative (Location: /path/), so scheme, host and port never depend on proxy headers
+        absolute_redirect off;
+ 
+        location {{ include "vinna.webPath" (dict "ctx" $ "key" "pm") }}/ {
+            alias /app/html/;
+            index index.html;
+            try_files $uri $uri/ /index.html;
+        }
+ 
+        # Automatically redirect {{ include "vinna.webPath" (dict "ctx" $ "key" "pm") }} to {{ include "vinna.webPath" (dict "ctx" $ "key" "pm") }}/
+        location = {{ include "vinna.webPath" (dict "ctx" $ "key" "pm") }} {
+            return 301 {{ include "vinna.webPath" (dict "ctx" $ "key" "pm") }}/$is_args$args;
+        }
+ 
+        error_page 404 /404.html;
+    }
+{{- end }}

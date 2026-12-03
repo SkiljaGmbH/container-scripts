@@ -1,0 +1,119 @@
+{{- range $index, $item := (include "vinna.activityServers" $ | fromYamlArray) }}
+{{- if $item.enabled -}}
+{{- $deploymentName := printf "%s-activityserver-%s" (include "vinna.fullname" $) $item.name }}
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $deploymentName }}
+  labels:
+    {{- include "vinna.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: activityserver-{{ $item.name }}
+    app.kubernetes.io/part-of: vinna
+    {{- with $item.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  # headless Service of the same name; pods start in parallel
+  serviceName: {{ $deploymentName }}
+  podManagementPolicy: Parallel
+  {{- if not (dig "autoscaling" "enabled" nil $item) }}
+  replicas: {{ $item.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "vinna.selectorLabels" $ | nindent 6 }}
+      app.kubernetes.io/component: activityserver-{{ $item.name }}
+  template:
+    metadata:
+      annotations:
+        # changed configuration (ConfigMap / Secret) rolls the pods, the activity servers read it only at startup
+        checksum/vinna-launcher-cm-env: {{ include (print $.Template.BasePath "/activitylauncher/vinna-launcher-cm-env.yml") $ | sha256sum }}
+        checksum/vinna-launcher-secret-env: {{ include (print $.Template.BasePath "/activitylauncher/vinna-launcher-secret-env.yml") $ | sha256sum }}
+        {{- with $item.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      labels:
+        {{- include "vinna.labels" $ | nindent 8 }}
+        app.kubernetes.io/component: activityserver-{{ $item.name }}
+        app.kubernetes.io/part-of: vinna
+        {{- with $item.labels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with $item.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- with $item.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      serviceAccountName: {{ include "vinna.serviceAccountName" $ }}
+      automountServiceAccountToken: {{ $.Values.serviceAccount.automount }}
+      {{- with $item.runtimeClassName }}
+      # e.g. "nvidia" for CUDA activities; the RuntimeClass must exist in the cluster
+      runtimeClassName: {{ . }}
+      {{- end }}
+      {{- with ($item.podSecurityContext | default $.Values.podSecurityContext) }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: {{ $.Chart.Name }}-activityserver-{{ $item.name }}
+          {{- with ($item.securityContext | default $.Values.securityContext) }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "vinna.image" (list $.Values.image (merge (deepCopy ($item.image | default (dict))) (dict "repository" "skilja/vinna_activitylauncher"))) }}
+          imagePullPolicy: {{ (dig "image" "pullPolicy" nil $item) | default $.Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: {{ printf "%s-activityserver-%s-envvars" (include "vinna.fullname" $) $item.name }}
+            - secretRef:
+                name: {{ printf "%s-activityserver-%s-envvars" (include "vinna.fullname" $) $item.name }}
+          {{- with $.Values.livenessProbe }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $.Values.readinessProbe }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $item.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: tmp-volume
+              mountPath: /tmp
+            - name: vartmp-volume
+              mountPath: /var/tmp
+          {{- with $item.volumeMounts }}
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: tmp-volume
+          emptyDir: {}
+        - name: vartmp-volume
+          emptyDir: {}
+      {{- with $item.volumes }}
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with (include "vinna.mergedNodeSelector" (dict "item" $item "global" $.Values)) }}
+      nodeSelector:
+        {{- . | nindent 8 }}
+      {{- end }}
+      {{- with (include "vinna.mergedAffinity" (dict "item" $item "global" $.Values)) }}
+      affinity:
+        {{- . | nindent 8 }}
+      {{- end }}
+      {{- with (include "vinna.mergedTolerations" (dict "item" $item "global" $.Values)) }}
+      tolerations:
+        {{- . | nindent 8 }}
+      {{- end }}
+---
+{{- end }}
+{{- end }}

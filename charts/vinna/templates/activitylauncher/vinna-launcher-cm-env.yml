@@ -1,0 +1,57 @@
+{{- if not (eq .Values.acceptEula "y") }}
+{{ fail "ERROR: You must accept the EULA by setting 'acceptEula: \"y\"', for example, in values.yaml" }}
+{{- end }}
+{{- range $index, $item := (include "vinna.activityServers" $ | fromYamlArray) }}
+{{- if $item.enabled -}}
+{{- $deploymentName := printf "%s-activityserver-%s-envvars" (include "vinna.fullname" $) $item.name }}
+{{- $clientId := "" }}
+{{- if (lookup "v1" "ConfigMap" $.Release.Namespace $deploymentName).data }}
+  {{- $clientId = (lookup "v1" "ConfigMap" $.Release.Namespace $deploymentName).data.GIULIA_Service__ClientId }}
+{{- else }}
+  {{- $clientId = $item.client_id | default (printf "%s-activityserver-%s-%s" (include "vinna.fullname" $) $item.name (randAlphaNum 5)) }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $deploymentName }}
+  labels:
+    {{- include "vinna.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: activityserver-{{ $item.name }}
+    app.kubernetes.io/part-of: vinna
+data:
+  ACCEPT_EULA: {{ $.Values.acceptEula | quote }}
+  GIULIA_Service__ClientId: {{ $clientId | quote }}
+  GIULIA_TRUSTED_CERTIFICATES: {{ join "," $.Values.trustedCertHashes | quote}}
+  GIULIA_TRUST_SERVER_CERTIFICATES: {{ $.Values.trustSslCertificates | quote }}
+  GIULIA_Service__Authority: {{ $.Values.authority | quote }}
+  GIULIA_Service__ConfigurationServiceEndpoint: "http://{{ include "vinna.fullname" $ }}-rt:8080"
+  GIULIA_Service__ProcessServiceEndpoint: "http://{{ include "vinna.fullname" $ }}-rt:8080"
+  GIULIA_Service__DocumentServiceEndpoint: "http://{{ include "vinna.fullname" $ }}-rt:8080"
+  GIULIA_Service__SystemMonitorServiceEndpoint: "http://{{ include "vinna.fullname" $ }}-sysmon:8080"
+
+  GIULIA_Service__ActivityServer__DefaultName: {{ $item.name | quote }}
+  GIULIA_Service__ActivityServer__DefaultConfiguration: {{ $item.configuration | quote }}
+  {{- with $item.description }}
+  GIULIA_Service__ActivityServer__DefaultDescription: {{ . | quote }}
+  {{- end }}
+  GIULIA_Service__ActivityServer__DisableFileSystemCleanup: {{ $item.disableFileSystemCleanup | default false | quote }}
+
+  Giulia_Service__Logging__LogLevel: {{ (dig "logging" "loglevel" nil $item) | default $.Values.logging.loglevel | quote}}
+  GIULIA_Service__Logging__WriteToSystemMonitor: {{ $.Values.sysmon.enabled | quote}}
+  GIULIA_Service__Logging__ConsoleFormatsCompactJson: {{ (dig "logging" "writejson" nil $item) | default $.Values.logging.writejson | quote}}
+  GIULIA_Service__Logging__WriteToFile: "false"
+  GIULIA_Service__Logging__HttpRequestLoggingIncludesQuery: {{ (dig "logging" "httpRequestLoggingIncludesQuery" nil $item) | default $.Values.logging.httpRequestLoggingIncludesQuery | quote}}
+  GIULIA_TESTING__DISABLESERVICEREGISTRATION: {{ not $.Values.sysmon.enabled | quote }}
+  {{- if $item.preferActivityFolder }}
+  # .NET Framework activities: prefer assemblies from the activity folder (Vinna 4.2 release notes)
+  OPT_IN_ASSEMBLY_RESOLVER_PREFER_ACTIVITY_FOLDER: "true"
+  {{- end }}
+  GIULIA_Debug__PrintConfigurations: {{ (dig "debug" "printConfigs" false $item) | quote }}
+  GIULIA_Debug__PrintSettings: {{ (dig "debug" "printSettings" false $item) | quote }}
+  GIULIA_Debug__TestDatabaseConnection: {{ (dig "debug" "testDatabaseConnection" false $item) | quote }}
+  {{- with (include "vinna.otelEnv" (merge (deepCopy ($item.openTelemetry | default (dict))) (deepCopy ($.Values.openTelemetry | default (dict))))) }}
+  {{- . | nindent 2 }}
+  {{- end }}
+---
+{{- end }}
+{{- end }}

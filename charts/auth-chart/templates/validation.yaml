@@ -1,0 +1,45 @@
+{{- /*
+Rejects invalid combinations of values before anything is rendered. This file renders no Kubernetes object.
+*/ -}}
+{{- $v := .Values -}}
+{{- $a := $v.auth -}}
+{{- if ne $v.acceptEula "y" }}
+  {{- fail "\n\nYou must accept the EULA by setting acceptEula: \"y\"." }}
+{{- end }}
+{{- if not (has $a.databaseProvider (list "postgresql" "mssql" "sqlite")) }}
+  {{- fail (printf "\n\nInvalid values: auth.databaseProvider '%s' is not supported. Use postgresql, mssql or sqlite (Oracle is not supported since Authorization Server 4.1)." $a.databaseProvider) }}
+{{- end }}
+{{- if not $a.existingDatabaseConnectionStringSecret }}
+  {{- $cs := index $a (printf "databaseConnectionString%s" (title $a.databaseProvider)) }}
+  {{- if empty $cs }}
+    {{- fail (printf "\n\nInvalid values: auth.databaseConnectionString%s must be set (or use auth.existingDatabaseConnectionStringSecret)." (title $a.databaseProvider)) }}
+  {{- end }}
+{{- end }}
+{{- if and (eq $a.databaseProvider "sqlite") (or (gt (int $v.replicaCount) 1) $v.autoscaling.enabled) }}
+  {{- fail "\n\nInvalid values: sqlite supports only a single pod. Set replicaCount=1 and autoscaling.enabled=false, or use postgresql / mssql." }}
+{{- end }}
+{{- if and $v.gateway.enabled $v.ingress.enabled }}
+  {{- fail "\n\nInvalid values: gateway.enabled and ingress.enabled are mutually exclusive. Set ingress.enabled=false to use the Gateway API." }}
+{{- end }}
+{{- if and $v.gateway.enabled (empty $v.gateway.parentRefs) }}
+  {{- fail "\n\nInvalid values: gateway.parentRefs must contain at least one Gateway when gateway.enabled is true." }}
+{{- end }}
+{{- /* the server serves auth.pathBase itself; every exposed path must start with it, otherwise requests end in 404 */ -}}
+{{- $pb := include "auth-chart.pathBase" . }}
+{{- if or $v.ingress.enabled $v.gateway.enabled }}
+  {{- range $v.ingress.hosts }}
+    {{- range .paths }}
+      {{- $p := .path | default "/" | trimSuffix "/" }}
+      {{- if ne $p $pb }}
+        {{- fail (printf "\n\nInvalid values: path '%s' does not match auth.pathBase '%s'.\nThe Authorization Server serves auth.pathBase itself (no rewrite in the ingress / route), so the exposed path must be the same.\nSet auth.pathBase to '%s' or change ingress.hosts[].paths[].path." .path $pb $p) }}
+      {{- end }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+{{- $f := $v.forwardedHeaders | default (dict) }}
+{{- if and (ne $f.acceptFromAll false) (or $f.knownNetworks $f.knownProxies $f.allowedForwardedHosts) }}
+  {{- fail "\n\nInvalid values: forwardedHeaders.knownNetworks / knownProxies / allowedForwardedHosts only take effect with forwardedHeaders.acceptFromAll=false." }}
+{{- end }}
+{{- if and (eq $f.acceptFromAll false) (not (or $f.knownNetworks $f.knownProxies)) }}
+  {{- fail "\n\nInvalid values: forwardedHeaders.acceptFromAll=false requires knownNetworks or knownProxies, otherwise the forwarded headers of the ingress / gateway are ignored." }}
+{{- end }}

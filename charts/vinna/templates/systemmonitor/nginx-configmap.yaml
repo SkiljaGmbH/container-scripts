@@ -1,0 +1,33 @@
+{{- if and .Values.runtime.enabled .Values.systemMonitor.enabled }}
+{{- if .Values.sysmon.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "vinna.fullname" . }}-sm-nginx
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "systemMonitor") | nindent 4 }}
+data:
+  default.conf: |
+    server {
+        listen 8080;
+        server_name localhost;
+        root /app/html;
+        # redirects are issued relative (Location: /path/), so scheme, host and port never depend on proxy headers
+        absolute_redirect off;
+
+        location {{ include "vinna.webPath" (dict "ctx" $ "key" "sm") }}/ {
+            alias /app/html/;
+            index index.html;
+            try_files $uri $uri/ /index.html;
+        }
+
+        # Automatically redirect {{ include "vinna.webPath" (dict "ctx" $ "key" "sm") }} to {{ include "vinna.webPath" (dict "ctx" $ "key" "sm") }}/
+        location = {{ include "vinna.webPath" (dict "ctx" $ "key" "sm") }} {
+            return 301 {{ include "vinna.webPath" (dict "ctx" $ "key" "sm") }}/$is_args$args;
+        }
+
+        error_page 404 /404.html;
+    }
+{{- end }}
+{{- end }}
