@@ -1,0 +1,29 @@
+# TEST release (already installed, contains everything incl. the shared designtime).
+# Only the additionalEnvironments block is new: it registers the PROD runtime.
+# Keep all other values of your existing test install.
+acceptEula: "y"
+authority: "https://vinna.example.com/auth"
+
+designtime:
+  enabled: true
+  additionalEnvironments:
+    - name: "Prod"
+      # <fullname of the prod release>-rt.<namespace>.svc, e.g. release "vinnaprod" -> "vinnaprod-rt"
+      internalUri: "http://vinnaprod-rt.vinna.svc:8080"
+processEditor:
+  enabled: true
+
+runtime:
+  enabled: true
+  name: "Test"
+processMonitor:
+  enabled: true
+
+sysmon:
+  enabled: true
+systemMonitor:
+  enabled: true
+
+activityServer:
+  default:
+    enabled: true

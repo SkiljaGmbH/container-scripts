@@ -1,0 +1,12 @@
+# Add to either release to use the Gateway API instead of the Ingress (e.g. Cilium or Envoy Gateway).
+# The Gateway and its TLS listener must already exist. Paths come from the components (pathBase / path).
+ingress:
+  enabled: false
+gateway:
+  enabled: true
+  hostnames:
+    - vinna.example.com
+  parentRefs:
+    - name: shared-gateway
+      namespace: gateway-system
+      sectionName: https

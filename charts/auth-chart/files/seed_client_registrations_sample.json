@@ -1,0 +1,31 @@
+[
+  {
+    "ClientId": "CustomWebapp",
+    "ClientType": "public",
+    "Permissions": [
+      "ept:authorization",
+      "gt:authorization_code",
+      "rst:code",
+      "ept:token",
+      "scp:profile",
+      "gt:refresh_token",
+      "ept:logout"
+    ],
+    "PostLogoutRedirectUris": ["https://k8s.contoso.com/webapp"],
+    "RedirectUris": ["https://k8s.contoso.com/webapp"]
+  },
+  {
+    "ClientId": "daemon_service",
+    "ClientSecret": "super-secret",
+    "ClientType": "confidential",
+    "Permissions": [
+      "gt:client_credentials",
+      "ept:introspection",
+      "stg:resource_service",
+      "scp:interactive",
+      "scp:unattended",
+      "scp:procmon",
+      "ept:token"
+    ]
+  }
+]

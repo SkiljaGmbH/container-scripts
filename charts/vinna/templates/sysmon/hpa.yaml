@@ -1,0 +1,33 @@
+{{- if and .Values.sysmon.enabled .Values.sysmon.autoscaling.enabled }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "vinna.fullname" . }}-sysmon
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "sysmon") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "vinna.fullname" . }}-sysmon
+  minReplicas: {{ .Values.sysmon.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.sysmon.autoscaling.maxReplicas }}
+  metrics:
+    {{- if .Values.sysmon.autoscaling.targetCPUUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.sysmon.autoscaling.targetCPUUtilizationPercentage }}
+    {{- end }}
+    {{- if .Values.sysmon.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.sysmon.autoscaling.targetMemoryUtilizationPercentage }}
+    {{- end }}
+{{- end }}

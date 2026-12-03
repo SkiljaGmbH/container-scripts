@@ -1,0 +1,741 @@
+# Default values for vinna.
+# This is a YAML-formatted file.
+# Declare variables to be passed into your templates.
+
+# acceptEula is used to accept the EULA. This is required to be set to "y" to use the application.
+acceptEula: "n"
+# trustSslCertificates: true makes all services and setup jobs accept ANY TLS certificate on outgoing HTTPS calls
+# (expired, self-signed, wrong host name). The main affected endpoint is the Authorization Server (.Values.authority):
+# OIDC discovery, admin client login, token requests and token introspection all go over this connection.
+# WARNING: with true, a man-in-the-middle on that path can read client secrets and tokens. Intended for lab setups
+# with self-signed certificates only. For production set false:
+#   - public certificate on the ingress/gateway: false works without further settings
+#   - own CA or self-signed certificate: false + add its thumbprint to trustedCertHashes
+# Service-to-service calls inside the cluster use plain http and are not affected.
+trustSslCertificates: false
+# trustedCertHashes is a list of hashes of trusted certificates that are otherwise not trusted.
+# This is used by all services to extend the trusted certificate store.
+trustedCertHashes: []
+# authority is the URL of the Authorization Server. Use the public (ingress) URL and not the internal service URL.
+authority: "https://k8s.local/auth"
+# publicHost is the host name under which the browser and other systems reach Vinna. It builds all external URLs
+# (redirect URIs of the web apps, service endpoints). Optional: when empty, the first entry of gateway.hostnames
+# (gateway enabled) or ingress.hosts (ingress enabled) is used. Required if the chart creates neither Ingress nor HTTPRoutes.
+publicHost: ""
+# externalPort is the external port for the application. This is used to build the external URLs; 443 is omitted.
+externalPort: 443
+
+# This sets the container image more information can be found here: https://kubernetes.io/docs/concepts/containers/images/
+image:
+  # registry is the image registry to use. This is usually not needed as the default is Docker Hub (docker.io).
+  registry: docker.io
+  # This sets the global default pull policy for images. Can be 'IfNotPresent', 'Always' or 'Never'.
+  pullPolicy: IfNotPresent
+  # Overrides the image tag whose default is the chart appVersion.
+  tag: "4.2"
+
+# logging defines the default logging configuration, unless overridden by the individual components.
+logging:
+  # loglevel is used to set the log level for the application. The default is Information. Other options are Verbose, Debug, Warning, Error, Fatal and None.
+  loglevel: Information
+  # writejson is used to write the logs in json format if set to true. This is useful for log aggregation tools.
+  writejson: false
+  # httpRequestLoggingIncludesQuery is used to include the query string in the logs. This is useful for debugging, but can expose confidential data
+  # (tokens, document or customer identifiers in URLs). Keep false in production, enable temporarily for troubleshooting.
+  httpRequestLoggingIncludesQuery: false
+
+# openTelemetry configures the export of logs, traces and metrics (Vinna 4.2, Giulia_OpenTelemetry__* settings).
+# Telemetry is switched on by an endpoint being present; an empty endpoint disables it.
+# designtime, runtime, sysmon and every activityServer entry can override single keys via their own openTelemetry map.
+# Collector auth headers (OTEL_EXPORTER_OTLP_HEADERS) are not set here, they belong in a Secret.
+openTelemetry:
+  endpoint: ""            # e.g. http://otel-collector.observability:4317
+  protocol: Grpc          # Grpc | HttpProtobuf
+  disabled:
+    aspNetCoreMetrics: false
+    aspNetCoreTracing: false
+    sqlTracing: false
+    sqlMetrics: false
+    logging: false
+  resourceAttributes: {}  # e.g. {deployment.environment: prod}
+  sampler: ""             # OTEL_TRACES_SAMPLER, e.g. parentbased_traceidratio
+  samplerArg: ""          # OTEL_TRACES_SAMPLER_ARG, e.g. "0.1"
+  serviceName: ""         # OTEL_SERVICE_NAME override
+  serviceNamespace: ""    # OTEL_SERVICE_NAMESPACE override
+
+# valkey deploys an optional single Valkey pod as SignalR backplane for designtime and runtime
+# (needed as soon as one of them runs with more than one replica). It only relays live updates: no persistence,
+# no high availability needed. With valkey.enabled, designtime and runtime use it automatically unless their own
+# signalRBackplaneEndpoint is set.
+# Third-party component: Valkey is open source (BSD-3-Clause, Linux Foundation). The image is not part of this chart,
+# it is pulled from the official image valkey/valkey at install time. Mirror it to your registry if needed.
+valkey:
+  enabled: false
+  image:
+    registry: docker.io
+    repository: valkey/valkey
+    tag: "9.1.1"
+    # Optional image digest (sha256:...).
+    digest: ""
+    pullPolicy: ""
+  # The official image starts as root and switches to the user valkey (UID 999). It runs as 999 directly (PodSecurity "restricted").
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 999
+    runAsGroup: 999
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop: [ALL]
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+
+# forwardedHeaders controls which proxies may send X-Forwarded-* headers to designtime, runtime and sysmon
+# (Install Guide 4.2, "Forwarded Headers and Reverse Proxy Configuration"). The services use them to build redirects
+# and URLs with the original scheme and host name.
+# Product default: acceptFromAll true and no allowed host names. The services log a warning about it, and it is not secure.
+# For production set acceptFromAll false and list the proxy networks (e.g. the pod CIDR of the ingress/gateway pods)
+# and the public host names; the lists only take effect with acceptFromAll false.
+forwardedHeaders:
+  acceptFromAll: true
+  knownNetworks: []          # e.g. ["10.244.0.0/16"]
+  knownProxies: []           # e.g. ["10.0.0.10"]
+  allowedForwardedHosts: []  # e.g. ["vinna.example.com"]
+  noWarn: false              # only turns the warning into an info message, it does not make anything more secure
+
+# setup contains settings used for bootstrapping the entire installation.
+setup:
+  # auth_admin_client_id is the client id for the admin client that is used to register the services with the authorization server. If left empty, ClientIds must be provided and not empty.
+  auth_admin_client_id: "" #"AdminClient"
+  # auth_admin_client_secret is the client secret for the admin client that is used to register the services with the authorization server. If left empty, ClientIds must be provided and not empty.
+  auth_admin_client_secret: "" #"secret"
+  # keepJobs is used to keep the jobs that are created during the setup process. This is useful for debugging installation issues.
+  keepJobs: false
+  # existingSecret is the name of an existing Secret with the admin client id and secret.
+  # When set, auth_admin_client_id / auth_admin_client_secret are ignored and no credentials end up in the Helm release.
+  # The Secret of the Authorization Server chart can be used directly (same namespace):
+  #   existingSecret: "auth-admin-client"
+  #   existingSecretIdKey: "AS_Service__CreateAdminClientID"
+  #   existingSecretSecretKey: "AS_Service__CreateAdminClientSecret"
+  existingSecret: ""
+  existingSecretIdKey: "AuthAdminClientId"
+  existingSecretSecretKey: "AuthAdminClientSecret"
+
+designtime:
+  enabled: true
+  image:
+    repository: skilja/vinna_designtime
+    # Optional image digest (sha256:...). Rendered as repository:tag@digest, so the tag stays readable and the digest is what Kubernetes pulls.
+    digest: ""
+    # pullPolicy is the image pull policy to use. This is usually not needed as the default is set by .Values.image.pullPolicy
+    pullPolicy:
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+  # This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+  replicaCount: 1
+  # This is for setting Kubernetes Annotations to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+  podAnnotations: {}
+  # This is for setting Kubernetes Labels to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+  podLabels: {}
+
+  resources:
+    requests: # The requested amount of resources.
+      memory: "1Gi" # The amount of memory to request. Adjust to your needs.
+      cpu: "500m" # The amount of CPU to request. Adjust to your needs.
+    limits: # The maximum amount of resources to use.
+      memory: "4Gi" # The maximum amount of memory to use. Adjust to your needs.
+      cpu: "2" # The maximum amount of CPU to use. Adjust to your needs.
+
+  # This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+
+  logging:
+    loglevel: Information
+    writejson:
+    httpRequestLoggingIncludesQuery:
+
+  # This is the path base for the designtime service
+  pathBase: "/dt"
+  # additionalEnvironments registers runtimes that are deployed by other releases of this chart (e.g. a TEST release next to PROD).
+  # The local runtime of this release (runtime.name) is registered automatically if runtime.enabled is true.
+  # internalUri must be reachable from the designtime pod: "http://<release of that environment>-rt.<its namespace>.svc:8080".
+  # name must match runtime.name of that release. After a change the designtime restarts and registers the environments.
+  additionalEnvironments: []
+  # - name: "Test"
+  #   internalUri: "http://vinnatest-rt.vinna.svc:8080"   # release "vinnatest" in namespace "vinna"
+  #   # only if that environment uses a different Authorization Server:
+  #   clientId: ""
+  #   clientSecret: ""
+  # environmentRegistration: the designtime registers the environments once at startup (a change of additionalEnvironments
+  # restarts it automatically). Leave empty for the product defaults (30 s delay, 3 retries).
+  environmentRegistration:
+    startupDelaySeconds: ""
+    retries: ""
+  # client_id is used to set the client id for the designtime service. If empty, it is auto-generated and the setup.auth_admin_client_id must be set.
+  client_id: "" #"vinna-dt"
+  # client_secret is used to set the client secret for the designtime service.
+  client_secret: "" #"secret"
+  # This is the database provider for the designtime service
+  databaseProvider: "postgresql"
+  databaseConnectionStringMssql: ""
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=dt;Userid=postgres;Password=secretPwd;Pooling=true;MinPoolSize=1;MaxPoolSize=50;Timeout=15;SslMode=Disable;"
+  # existingSecret is the name of an existing Secret holding the database connection string under existingSecretKey.
+  # When set, the databaseConnectionString* values are ignored and the connection string stays out of the Helm release.
+  existingSecret: ""
+  existingSecretKey: "connectionString"
+  # This is to enable automatic database migration
+  automaticDatabaseMigration: true
+  # automaticDatabaseMigration runs as initContainer "migrate-database" of the deployment before the service starts.
+  # With more than one replica every starting pod runs it; scale up only after the first pod is ready.
+  # setupCommandTimeoutSeconds raises the command timeout for creating/migrating the database (product default 300), e.g. for Azure SQL.
+  setupCommandTimeoutSeconds: ""
+  # This is to enable signalR backplane
+  signalRBackplaneEnabled: false
+  # This is to set the signalR backplane endpoint (Valkey/Redis protocol), e.g. "valkey:6379,channelPrefix=G_DesigntimeSignalR_"
+  # Required as soon as this component runs with more than one replica, otherwise clients miss live updates of the other replicas.
+  signalRBackplaneEndpoint: ""
+  # openTelemetry overrides single keys of the global openTelemetry block for this component (maps are merged).
+  openTelemetry: {}
+
+  debug:
+    printConfigs: false
+    printSettings: false
+    testDatabaseConnection: false
+
+  # Additional volumes on the output Deployment definition.
+  volumes: []
+  # - name: foo
+  #   secret:
+  #     secretName: mysecret
+  #     optional: false
+
+  # Additional volumeMounts on the output Deployment definition.
+  volumeMounts: []
+  # - name: foo
+  #   mountPath: "/etc/foo"
+  #   readOnly: true
+
+runtime:
+  enabled: true
+  image:
+    repository: skilja/vinna_runtime
+    # Optional image digest (sha256:...). Rendered as repository:tag@digest, so the tag stays readable and the digest is what Kubernetes pulls.
+    digest: ""
+    # pullPolicy is the image pull policy to use. This is usually not needed as the default is set by .Values.image.pullPolicy
+    pullPolicy:
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+  # name is the environment name under which this runtime is registered in the designtime (e.g. "Prod", "Test").
+  # Required: there is deliberately no default, so a copied values file cannot silently reuse another environment's name.
+  # Use the same name in the database / schema names of this environment, the chart warns after install if it does not appear there.
+  name: ""
+  # This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+  replicaCount: 1
+  # This is for setting Kubernetes Annotations to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+  podAnnotations: {}
+  # This is for setting Kubernetes Labels to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+  podLabels: {}
+
+  resources:
+    requests: # The requested amount of resources.
+      memory: "512Mi" # The amount of memory to request. Adjust to your needs.
+      cpu: "1" # The amount of CPU to request. Adjust to your needs.
+    limits: # The maximum amount of resources to use.
+      memory: "3Gi" # The maximum amount of memory to use. Adjust to your needs.
+      cpu: "2" # The maximum amount of CPU to use. Adjust to your needs.
+
+  # This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+
+  logging:
+    loglevel: Information
+    writejson:
+    httpRequestLoggingIncludesQuery:
+
+  # This is the path base for the runtime service
+  pathBase: "/rt"
+  # Optional. URL of the shared System Monitor for the Process Monitor (GIULIA_Service__SystemMonitor__GlobalSystemMonitorUrl).
+  # It can also be set in the Environments tab of the Process Editor or in the Process Monitor, global settings are reloaded from the database about every 30 s.
+  globalSystemMonitorUrl: ""
+  # client_id is used to set the client id for the runtime service. If empty, it is auto-generated and the setup.auth_admin_client_id must be set.
+  client_id: "" #"vinna-rt"
+  # client_secret is used to set the client secret for the runtime service
+  client_secret: "" #"secret"
+  # This is the database provider for the designtime service
+  databaseProvider: "postgresql"
+  databaseConnectionStringMssql: ""
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=rt;Userid=postgres;Password=secretPwd;Pooling=true;MinPoolSize=1;MaxPoolSize=20;Timeout=15;SslMode=Disable;"
+  # existingSecret is the name of an existing Secret holding the database connection string under existingSecretKey.
+  # When set, the databaseConnectionString* values are ignored and the connection string stays out of the Helm release.
+  existingSecret: ""
+  existingSecretKey: "connectionString"
+  # This is to enable automatic database migration
+  automaticDatabaseMigration: true
+  # automaticDatabaseMigration runs as initContainer "migrate-database" of the deployment before the service starts.
+  # With more than one replica every starting pod runs it; scale up only after the first pod is ready.
+  # setupCommandTimeoutSeconds raises the command timeout for creating/migrating the database (product default 300), e.g. for Azure SQL.
+  setupCommandTimeoutSeconds: ""
+  # encryptDocumentConnectionStrings encrypts the document storage connection strings stored in the runtime database.
+  encryptDocumentConnectionStrings: false
+  # documentStorages is used to set up the document storage for the runtime service, if automigration is enabled.
+  # Per entry either connectionString or existingSecret / existingSecretKey (keeps the password out of the Helm release).
+  documentStorages:
+    - storageName: "DefaultDocStorage"
+      connectionString: "Host=postgresql;Port=5432;Database=vinna;Search Path=rt_doc1;Userid=postgres;Password=secretPwd;Pooling=true;MinPoolSize=1;MaxPoolSize=20;Timeout=15;SslMode=Disable;"
+      # existingSecret: "vinna-db"
+      # existingSecretKey: "docstorage"
+      provider: "postgresql"
+      isDefault: true
+  # This is to enable signalR backplane
+  signalRBackplaneEnabled: false
+  # This is to set the signalR backplane endpoint (Valkey/Redis protocol), e.g. "valkey:6379,channelPrefix=G_RuntimeSignalR_"
+  # Required as soon as this component runs with more than one replica, otherwise clients miss live updates of the other replicas.
+  signalRBackplaneEndpoint: ""
+  # openTelemetry overrides single keys of the global openTelemetry block for this component (maps are merged).
+  openTelemetry: {}
+
+  debug:
+    printConfigs: false
+    printSettings: false
+    testDatabaseConnection: false
+
+  # Additional volumes on the output Deployment definition.
+  volumes: []
+  # - name: foo
+  #   secret:
+  #     secretName: mysecret
+  #     optional: false
+
+  # Additional volumeMounts on the output Deployment definition.
+  volumeMounts: []
+  # - name: foo
+  #   mountPath: "/etc/foo"
+  #   readOnly: true
+
+# activityServerDefaults apply to every entry of activityServer. An entry only needs the keys it changes;
+# maps (resources, image, ...) are merged key by key with these defaults.
+activityServerDefaults:
+  enabled: true
+  image:
+    # repository is this ActivityServer's docker image name. Some activities have special requirements globally installed, and thus have other images.
+    repository: skilja/vinna_activitylauncher
+    # Optional image digest (sha256:...). Rendered as repository:tag@digest, so the tag stays readable and the digest is what Kubernetes pulls.
+    digest: ""
+    # pullPolicy is the image pull policy to use. This is usually not needed as the default is set by .Values.image.pullPolicy
+    pullPolicy:
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+  # This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+  replicaCount: 1
+  # Set to true for .NET Framework activities that fail with MissingMethodException / EntryPointNotFoundException (Vinna 4.1+).
+  # Sets OPT_IN_ASSEMBLY_RESOLVER_PREFER_ACTIVITY_FOLDER. Test your activities after enabling it.
+  preferActivityFolder: false
+  # This is for setting Kubernetes Annotations to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+  podAnnotations: {}
+  # This is for setting Kubernetes Labels to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+  podLabels: {}
+  # labels are added to the StatefulSet and its pods. app.kubernetes.io/component (activityserver-<name>) is always set.
+  labels: {}
+  resources:
+    requests: # The requested amount of resources.
+      memory: "1Gi" # The amount of memory to request. Adjust to your needs.
+      cpu: "500m" # The amount of CPU to request. Adjust to your needs.
+    limits: # The maximum amount of resources to use.
+      memory: "8Gi" # The maximum amount of memory to use. Adjust to your needs.
+      cpu: "4" # The maximum amount of CPU to use. Adjust to your needs.
+
+  # This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+
+  logging:
+    loglevel: Information
+    writejson:
+    httpRequestLoggingIncludesQuery:
+
+  # client_id is used to set the client id for the runtime service. If empty, it is auto-generated and the setup.auth_admin_client_id must be set.
+  client_id: "" #"vinna-activityServer"
+  # client_secret is used to set the client secret for the runtime service
+  client_secret: "" #"secret"
+  # configuration is Activity Server configuration name that this deployment uses. The default configuration name is "All"
+  configuration: "All"
+  # runtimeClassName for this activity server, e.g. "nvidia" for CUDA activities.
+  # Prerequisites outside the chart: a RuntimeClass object, the NVIDIA container runtime on the node, a GPU node.
+  runtimeClassName: ""
+  # description shown for this activity server
+  description: ""
+  # disableFileSystemCleanup: keep deployed activity packages on disk. Set true only if several activity servers share the Activities folder.
+  disableFileSystemCleanup: false
+  # openTelemetry overrides single keys of the global openTelemetry block for this component (maps are merged).
+  openTelemetry: {}
+
+  debug:
+    printConfigs: false
+    printSettings: false
+    testDatabaseConnection: false
+
+  # Additional volumes on the output Deployment definition.
+  volumes: []
+  # - name: foo
+  #   secret:
+  #     secretName: mysecret
+  #     optional: false
+
+  # Additional volumeMounts on the output Deployment definition.
+  volumeMounts: []
+  # - name: foo
+  #   mountPath: "/etc/foo"
+  #   readOnly: true
+
+# activityServer: one activity server deployment (StatefulSet) per key. The key is its name: lower case letters, digits
+# and "-" (it becomes part of the StatefulSet, Service and client names). Every entry inherits activityServerDefaults.
+#   Disable the default server:  activityServer.default.enabled=false   (or: activityServer: { default: null })
+#   Scale a server:              --set activityServer.default.replicaCount=3
+#   Add a server, e.g. for LAERA activities on a GPU node:
+#     laera:
+#       configuration: "All_withLaera"
+#       image: { repository: <laera activity server image> }
+#       runtimeClassName: nvidia
+#       nodeSelector: { hardware/gpu: nvidia }
+activityServer:
+  default: {}
+
+sysmon:
+  enabled: true
+  image:
+    repository: skilja/vinna_runtime
+    # Optional image digest (sha256:...). Rendered as repository:tag@digest, so the tag stays readable and the digest is what Kubernetes pulls.
+    digest: ""
+    # pullPolicy is the image pull policy to use. This is usually not needed as the default is set by .Values.image.pullPolicy
+    pullPolicy:
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+  # This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+  replicaCount: 1
+  # This is for setting Kubernetes Annotations to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+  podAnnotations: {}
+  # This is for setting Kubernetes Labels to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+  podLabels: {}
+
+  resources:
+    requests: # The requested amount of resources.
+      memory: "512Mi" # The amount of memory to request. Adjust to your needs.
+      cpu: "500m" # The amount of CPU to request. Adjust to your needs.
+    limits: # The maximum amount of resources to use.
+      memory: "1Gi" # The maximum amount of memory to use. Adjust to your needs.
+      cpu: "1" # The maximum amount of CPU to use. Adjust to your needs.
+
+  # This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+
+  logging:
+    loglevel: Information
+    writejson:
+    httpRequestLoggingIncludesQuery:
+
+  # This is the path base for the runtime service
+  pathBase: "/sysmon"
+  # client_id is used to set the client id for the system monitor service. If empty, it is auto-generated and the setup.auth_admin_client_id must be set.
+  client_id: "" #"vinna-sysmon"
+  # client_secret is used to set the client secret for the system monitor service
+  client_secret: "" #"secret"
+  # This is the database provider for the designtime service
+  databaseProvider: "postgresql"
+  databaseConnectionStringMssql: ""
+  databaseConnectionStringPostgresql: "Host=postgresql;Port=5432;Database=vinna;Search Path=sysmon;Userid=postgres;Password=secretPwd;Pooling=true;MinPoolSize=1;MaxPoolSize=20;Timeout=15;SslMode=Disable;"
+  # existingSecret is the name of an existing Secret holding the database connection string under existingSecretKey.
+  # When set, the databaseConnectionString* values are ignored and the connection string stays out of the Helm release.
+  existingSecret: ""
+  existingSecretKey: "connectionString"
+  # This is to enable automatic database migration
+  automaticDatabaseMigration: true
+  # automaticDatabaseMigration runs as initContainer "migrate-database" of the deployment before the service starts.
+  # With more than one replica every starting pod runs it; scale up only after the first pod is ready.
+  # setupCommandTimeoutSeconds raises the command timeout for creating/migrating the database (product default 300), e.g. for Azure SQL.
+  setupCommandTimeoutSeconds: ""
+  # activityLauncherServices: comma-separated service names of the activity servers whose work loads the System Monitor queries.
+  # Empty = all enabled activityServer entries of this release.
+  activityLauncherServices: ""
+  # openTelemetry overrides single keys of the global openTelemetry block for this component (maps are merged).
+  openTelemetry: {}
+
+  debug:
+    printConfigs: false
+    printSettings: false
+    testDatabaseConnection: true
+
+  # Additional volumes on the output Deployment definition.
+  volumes: []
+  # - name: foo
+  #   secret:
+  #     secretName: mysecret
+  #     optional: false
+
+  # Additional volumeMounts on the output Deployment definition.
+  volumeMounts: []
+  # - name: foo
+  #   mountPath: "/etc/foo"
+  #   readOnly: true
+
+processEditor:
+  # enabled can be set to false to skip this web app, e.g. in a release that only contains the runtime side.
+  enabled: true
+  # path is the URL path of the web app (no trailing slash). It is used for the Ingress / HTTPRoute, the redirect URI
+  # and the nginx location in the pod. A web app at the root of the host ("/") is not supported.
+  path: "/processeditor"
+  # Optional. Separate post-logout redirect URI of the client registration, defaults to the redirect URI (Vinna 4.2).
+  postLogoutRedirectUri: ""
+  image:
+    repository: skilja/vinna_processeditor
+    # Optional image digest (sha256:...). Rendered as repository:tag@digest, so the tag stays readable and the digest is what Kubernetes pulls.
+    digest: ""
+    # pullPolicy is the image pull policy to use. This is usually not needed as the default is set by .Values.image.pullPolicy
+    pullPolicy:
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+  # This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+  replicaCount: 1
+  # This is for setting Kubernetes Annotations to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+  podAnnotations: {}
+  # This is for setting Kubernetes Labels to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+  podLabels: {}
+  resources:
+    requests: # The requested amount of resources.
+      memory: "512Mi" # The amount of memory to request. Adjust to your needs.
+      cpu: "500m" # The amount of CPU to request. Adjust to your needs.
+    limits: # The maximum amount of resources to use.
+      memory: "1Gi" # The maximum amount of memory to use. Adjust to your needs.
+      cpu: "1" # The maximum amount of CPU to use. Adjust to your needs.
+  # This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+  # client_id is used to set the client id for the process editor web app. If empty, it is auto-generated and the setup.auth_admin_client_id must be set.
+  client_id: "" #"vinna-processEditor"
+
+processMonitor:
+  # enabled can be set to false to skip this web app, e.g. in a release that only contains the runtime side.
+  enabled: true
+  # path is the URL path of the web app (no trailing slash). It is used for the Ingress / HTTPRoute, the redirect URI
+  # and the nginx location in the pod. A web app at the root of the host ("/") is not supported.
+  path: "/processmonitor"
+  # Optional. Separate post-logout redirect URI of the client registration, defaults to the redirect URI (Vinna 4.2).
+  postLogoutRedirectUri: ""
+  image:
+    repository: skilja/vinna_processmonitor
+    # Optional image digest (sha256:...). Rendered as repository:tag@digest, so the tag stays readable and the digest is what Kubernetes pulls.
+    digest: ""
+    # pullPolicy is the image pull policy to use. This is usually not needed as the default is set by .Values.image.pullPolicy
+    pullPolicy:
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+  # This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+  replicaCount: 1
+  # This is for setting Kubernetes Annotations to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+  podAnnotations: {}
+  # This is for setting Kubernetes Labels to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+  podLabels: {}
+  resources:
+    requests: # The requested amount of resources.
+      memory: "512Mi" # The amount of memory to request. Adjust to your needs.
+      cpu: "500m" # The amount of CPU to request. Adjust to your needs.
+    limits: # The maximum amount of resources to use.
+      memory: "1Gi" # The maximum amount of memory to use. Adjust to your needs.
+      cpu: "1" # The maximum amount of CPU to use. Adjust to your needs.
+  # This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+  # client_id is used to set the client id for the process monitor web app. If empty, it is auto-generated and the setup.auth_admin_client_id must be set.
+  client_id: "" #"vinna-processMonitor"
+
+systemMonitor:
+  # enabled can be set to false to skip this web app, e.g. in a release that only contains the runtime side.
+  enabled: true
+  # path is the URL path of the web app (no trailing slash). It is used for the Ingress / HTTPRoute, the redirect URI
+  # and the nginx location in the pod. A web app at the root of the host ("/") is not supported.
+  path: "/systemmonitor"
+  # Optional. Separate post-logout redirect URI of the client registration, defaults to the redirect URI (Vinna 4.2).
+  postLogoutRedirectUri: ""
+  image:
+    repository: skilja/vinna_systemmonitor
+    # Optional image digest (sha256:...). Rendered as repository:tag@digest, so the tag stays readable and the digest is what Kubernetes pulls.
+    digest: ""
+    # pullPolicy is the image pull policy to use. This is usually not needed as the default is set by .Values.image.pullPolicy
+    pullPolicy:
+    # Overrides the image tag whose default is the chart appVersion.
+    tag: ""
+  # This will set the replicaset count more information can be found here: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+  replicaCount: 1
+  # This is for setting Kubernetes Annotations to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/annotations/
+  podAnnotations: {}
+  # This is for setting Kubernetes Labels to a Pod.
+  # For more information checkout: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+  podLabels: {}
+  resources:
+    requests: # The requested amount of resources.
+      memory: "512Mi" # The amount of memory to request. Adjust to your needs.
+      cpu: "500m" # The amount of CPU to request. Adjust to your needs.
+    limits: # The maximum amount of resources to use.
+      memory: "1Gi" # The maximum amount of memory to use. Adjust to your needs.
+      cpu: "1" # The maximum amount of CPU to use. Adjust to your needs.
+  # This section is for setting up autoscaling more information can be found here: https://kubernetes.io/docs/concepts/workloads/autoscaling/
+  autoscaling:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    targetCPUUtilizationPercentage: 80
+    targetMemoryUtilizationPercentage: 80
+  # client_id is used to set the client id for the system monitor web app. If empty, it is auto-generated and the setup.auth_admin_client_id must be set.
+  client_id: "" #"vinna-systemMonitor"
+
+# This is for the secrets for pulling an image from a private repository more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
+imagePullSecrets: []
+# This is to override the chart name.
+nameOverride: ""
+fullnameOverride: ""
+
+# This section builds out the service account more information can be found here: https://kubernetes.io/docs/concepts/security/service-accounts/
+serviceAccount:
+  # Specifies whether a service account should be created
+  create: false
+  # automount mounts a Kubernetes API token into every pod (automountServiceAccountToken).
+  # Vinna does not use the Kubernetes API, so the token is not needed; false reduces the impact of a compromised pod.
+  automount: false
+  # Annotations to add to the service account
+  annotations: {}
+  # The name of the service account to use.
+  # If not set and create is true, a name is generated using the fullname template
+  name: ""
+
+# podSecurityContext / securityContext apply to all Vinna pods (services, web apps, activity servers, setup jobs; Valkey has its own).
+# The defaults meet PodSecurity "restricted". All Vinna images run as non-root with a numeric user
+# (services: 1654 "app", web apps: 101 "nginx"), so no runAsUser is needed.
+# readOnlyRootFilesystem is not supported: the activity servers write activity packages and temp files.
+# activityServer entries can override both with their own podSecurityContext / securityContext.
+podSecurityContext:
+  runAsNonRoot: true
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop: [ALL]
+
+# This is for setting up a service more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/
+service:
+  # This sets the service type more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/#publishing-services-service-types
+  type: ClusterIP
+  # This sets the ports more information can be found here: https://kubernetes.io/docs/concepts/services-networking/service/#field-spec-ports
+  port: 8080
+
+# Ingress for all components. Each component is served under its path: designtime/runtime/sysmon.pathBase and
+# processEditor/processMonitor/systemMonitor.path. No controller specific annotations are needed (no regex, no rewrite).
+# Ingress and Gateway API are mutually exclusive.
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}
+  # hosts lists the host names of all Ingress rules. The first one is the default for publicHost.
+  hosts:
+    - k8s.local
+  pathType: Prefix
+  tls: []
+  #  - secretName: tls-secret
+  #    hosts:
+  #      - k8s.local
+
+# Gateway API (HTTPRoute) as an alternative to the Ingress. The Gateway itself (listener, TLS certificate) is provided by the cluster.
+# One HTTPRoute per component, path as for the Ingress.
+gateway:
+  enabled: false
+  # hostnames of all routes, e.g. [vinna.example.com]. The first one is the default for publicHost.
+  hostnames: []
+  # parentRefs lists the Gateway listeners the routes attach to (required if enabled).
+  parentRefs: []
+  # - name: shared-gateway
+  #   namespace: gateway-system
+  #   sectionName: https
+  # annotations are added to every HTTPRoute.
+  annotations: {}
+  # setForwardedHost sets the X-Forwarded-Host header (publicHost) on every route. Many Gateway implementations
+  # (e.g. Cilium/Envoy) do not send it; without it the runtime publishes internal service endpoints to clients.
+  setForwardedHost: true
+
+# This is to setup the liveness and readiness probes for the services more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+livenessProbe:
+  httpGet:
+    path: /healthz/live
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+readinessProbe:
+  httpGet:
+    path: /healthz/ready
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 10
+# This is to setup the liveness and readiness probes for the websites more information can be found here: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+webLivenessProbe:
+  httpGet:
+    path: /
+    port: http
+webReadinessProbe:
+  httpGet:
+    path: /
+    port: http
+
+# Currently only AMD64 architecture is supported.
+# Per activityServer nodeSelector / affinity / tolerations are MERGED with these global values (not replacing them),
+# so the arch pin stays in place when a launcher adds e.g. a GPU node selector.
+nodeSelector:
+  kubernetes.io/arch: amd64
+tolerations: []
+
+affinity: {}

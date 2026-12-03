@@ -1,0 +1,42 @@
+{{- /*
+One Ingress per component for all ingress.hosts. Paths are plain prefixes and are passed to the pods unchanged:
+the services use their pathBase, the web apps serve their own path (incl. the "/path" -> "/path/" redirect) via nginx.
+*/ -}}
+{{- if .Values.ingress.enabled }}
+{{- range (include "vinna.routes" . | fromYamlArray) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "vinna.fullname" $ }}-{{ .suffix }}
+  labels:
+    {{- include "vinna.labels" $ | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" $ "key" .key) | nindent 4 }}
+  {{- with $.Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $.Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $.Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- $r := . }}
+    {{- range $.Values.ingress.hosts }}
+    - host: {{ . | quote }}
+      http:
+        paths:
+          - path: {{ $r.path }}
+            pathType: {{ $.Values.ingress.pathType | default "Prefix" }}
+            backend:
+              service:
+                name: {{ include "vinna.fullname" $ }}-{{ $r.suffix }}
+                port:
+                  number: {{ $.Values.service.port }}
+    {{- end }}
+{{- end }}
+{{- end }}

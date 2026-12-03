@@ -1,0 +1,49 @@
+{{- /*
+Gateway API alternative to the Ingress: one HTTPRoute per component for all gateway.hostnames.
+Path prefixes are passed through unchanged (no rewrite): the services use their pathBase, the web apps serve their
+own path (incl. the "/path" -> "/path/" redirect) via the nginx config of the pod.
+*/ -}}
+{{- if .Values.gateway.enabled }}
+{{- range (include "vinna.routes" . | fromYamlArray) }}
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "vinna.fullname" $ }}-{{ .suffix }}
+  labels:
+    {{- include "vinna.labels" $ | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" $ "key" .key) | nindent 4 }}
+  {{- with $.Values.gateway.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  parentRefs:
+    {{- toYaml $.Values.gateway.parentRefs | nindent 4 }}
+  {{- with $.Values.gateway.hostnames }}
+  hostnames:
+    {{- range . }}
+    - {{ . | quote }}
+    {{- end }}
+  {{- end }}
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: {{ .path }}
+      {{- if $.Values.gateway.setForwardedHost }}
+      # Gateway implementations like Cilium/Envoy do not send X-Forwarded-Host (ingress-nginx does).
+      # Without it the services do not recognize requests as coming through the proxy and hand out
+      # their internal endpoints (e.g. /rt/api/v2.1/configservice/Environment/endpoints).
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: X-Forwarded-Host
+                value: {{ include "vinna.publicHost" $ | quote }}
+      {{- end }}
+      backendRefs:
+        - name: {{ include "vinna.fullname" $ }}-{{ .suffix }}
+          port: {{ $.Values.service.port }}
+{{- end }}
+{{- end }}

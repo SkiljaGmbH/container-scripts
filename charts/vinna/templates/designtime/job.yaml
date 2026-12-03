@@ -1,0 +1,113 @@
+{{- if .Values.designtime.enabled }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "vinna.fullname" . }}-dt-init-job
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "designtime") | nindent 4 }}
+  annotations:
+    "helm.sh/hook": post-install,post-upgrade
+    "helm.sh/hook-delete-policy": before-hook-creation{{ if not .Values.setup.keepJobs }},hook-succeeded{{ end }}
+spec:
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "vinna.fullname" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: {{ $.Values.serviceAccount.automount }}
+      {{- with $.Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+       {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: init
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          image: {{ include "vinna.image" (list .Values.image .Values.designtime.image) }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["dotnet", "/app/STG.DT.ServiceHost.dll", "setup", "autoRegisterClients"]
+          envFrom:
+            # gets the DT database connection strings
+            - secretRef:
+                name: {{ printf "%s-dt-envvars" (include "vinna.fullname" .) }}
+          env:
+            {{- with (include "vinna.connectionStringEnv" (dict "ctx" . "key" "designtime" "env" "GIULIA_ConnectionStrings__Designtime")) }}
+            {{- . | nindent 12 }}
+            {{- end }}
+            - name: ACCEPT_EULA
+              value: {{ .Values.acceptEula | quote }}
+            - name: Giulia_Service__Logging__LogLevel
+              value: "Information"
+            # the database is created/migrated by the initContainer of the deployment, this job only registers clients
+            - name: GIULIA_Service__AutomaticDatabaseMigration__Enabled
+              value: "false"
+            - name: GIULIA_Service__DatabaseProvider
+              value: {{ .Values.designtime.databaseProvider | quote }}
+            - name: GIULIA_TRUST_SERVER_CERTIFICATES
+              value: {{ .Values.trustSslCertificates | quote }}
+            - name: GIULIA_TRUSTED_CERTIFICATES
+              value: {{ join "," .Values.trustedCertHashes | quote}}
+            - name: GIULIA_Service__Authority
+              value: {{ .Values.authority | quote }}
+            {{- if include "vinna.hasAdminCreds" . }}
+            - name: GIULIA_Service__Autoregistration__AdminClientId
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vinna.adminSecretName" . }}
+                  key: {{ include "vinna.adminIdKey" $ }}
+            - name: GIULIA_Service__Autoregistration__AdminClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "vinna.adminSecretName" . }}
+                  key: {{ include "vinna.adminSecretKey" $ }}
+            {{- end }}
+            - name: GIULIA_Service__Autoregistration__NoRootClient
+              value: "true"
+            # NoRootClient: the clients below are registered as additional clients only
+            - name: GIULIA_Service__Autoregistration__ExtraClients__0__ClientId
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ printf "%s-dt-envvars" (include "vinna.fullname" .) }}
+                  key: GIULIA_Service__ClientId
+            - name: GIULIA_Service__Autoregistration__ExtraClients__0__ClientSecret
+              valueFrom:
+                secretKeyRef:
+                  name: {{ printf "%s-dt-envvars" (include "vinna.fullname" .) }}
+                  key: GIULIA_Service__ClientSecret
+            - name: GIULIA_Service__Autoregistration__ExtraClients__0__ClientRole
+              value: "Resource"
+            {{- if .Values.processEditor.enabled }}
+            - name: GIULIA_Service__Autoregistration__ExtraClients__1__ClientId
+              valueFrom:
+                # Process Editor client id generated in its ConfigMap
+                configMapKeyRef:
+                  name: {{ printf "%s-processeditor-config" (include "vinna.fullname" .) }}
+                  key: ProcessEditorClientId
+            - name: GIULIA_Service__Autoregistration__ExtraClients__1__ClientRole
+              value: "WebsiteNormal"
+            - name: GIULIA_Service__Autoregistration__ExtraClients__1__RedirectUri
+              value: {{ include "vinna.externalUrl" (dict "host" (include "vinna.publicHost" $) "port" .Values.externalPort "path" (include "vinna.webPath" (dict "ctx" $ "key" "pe"))) | quote }}
+            {{- with .Values.processEditor.postLogoutRedirectUri }}
+            - name: GIULIA_Service__Autoregistration__ExtraClients__1__PostLogoutRedirectUri
+              value: {{ . | quote }}
+            {{- end }}
+            {{- end }}
+  backoffLimit: 1
+{{- end }}

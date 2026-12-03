@@ -1,0 +1,72 @@
+{{- if .Values.valkey.enabled }}
+{{- /*
+Optional Valkey instance used only as SignalR backplane (pub/sub, no persistence).
+The image is NOT part of this chart: it is pulled from the official Valkey image (BSD-3-Clause) at install time.
+*/}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "vinna.fullname" . }}-valkey
+  labels:
+    {{- include "vinna.labels" . | nindent 4 }}
+    {{- include "vinna.componentLabels" (dict "context" . "key" "valkey") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "vinna.selectorLabels" . | nindent 6 }}
+      {{- include "vinna.componentLabels" (dict "context" . "key" "valkey") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "vinna.labels" . | nindent 8 }}
+        {{- include "vinna.componentLabels" (dict "context" . "key" "valkey") | nindent 8 }}
+    spec:
+      automountServiceAccountToken: {{ $.Values.serviceAccount.automount }}
+      {{- with .Values.valkey.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: valkey
+          image: {{ include "vinna.image" (list .Values.valkey.image .Values.valkey.image) }}
+          imagePullPolicy: {{ .Values.valkey.image.pullPolicy | default .Values.image.pullPolicy }}
+          {{- with .Values.valkey.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          # backplane only: no snapshots, no append-only file
+          args: ["--save", "", "--appendonly", "no"]
+          ports:
+            - name: valkey
+              containerPort: 6379
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: valkey
+          livenessProbe:
+            tcpSocket:
+              port: valkey
+          {{- with .Values.valkey.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

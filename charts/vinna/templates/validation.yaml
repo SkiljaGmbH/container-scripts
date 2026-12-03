@@ -1,0 +1,141 @@
+{{- /*
+Rejects invalid combinations of modules and settings before anything is rendered.
+This file renders no Kubernetes object.
+*/ -}}
+{{- $v := .Values -}}
+{{- $anyAs := false -}}
+{{- if not (kindIs "map" $v.activityServer) }}
+  {{- fail "\n\nInvalid values: activityServer must be a map keyed by name (chart 0.3.0), e.g.\n  activityServer:\n    default: {}\n    laera: { configuration: All_withLaera }\nThe former list format (- name: default) is no longer supported, see \"Upgrade from chart 0.2.x to 0.3.0\" in the readme.\n" }}
+{{- end }}
+{{- range (include "vinna.activityServers" $ | fromYamlArray) }}
+  {{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,28}[a-z0-9])?$" .name) }}
+    {{- fail (printf "Invalid values: activityServer name '%s' must consist of lower case letters, digits and '-' (max. 30 characters, no '-' at the start or end)." .name) }}
+  {{- end }}
+  {{- if .enabled }}{{- $anyAs = true }}{{- end }}
+{{- end }}
+
+{{- /* at least one module */ -}}
+{{- if not (or $v.designtime.enabled $v.runtime.enabled $v.sysmon.enabled $anyAs) }}
+  {{- fail "Invalid values: no module is enabled. Enable at least one of designtime, runtime, sysmon or an activityServer." }}
+{{- end }}
+
+{{- /* module dependencies */ -}}
+{{- if and $v.processEditor.enabled (not $v.designtime.enabled) }}
+  {{- fail "Invalid values: processEditor.enabled requires designtime.enabled. Set processEditor.enabled=false for a release without designtime." }}
+{{- end }}
+{{- if and $v.processMonitor.enabled (not $v.runtime.enabled) }}
+  {{- fail "Invalid values: processMonitor.enabled requires runtime.enabled. Set processMonitor.enabled=false for a release without runtime." }}
+{{- end }}
+{{- if and $v.sysmon.enabled (not $v.runtime.enabled) }}
+  {{- fail "Invalid values: sysmon.enabled requires runtime.enabled. Set sysmon.enabled=false for a release without runtime." }}
+{{- end }}
+{{- if and $v.systemMonitor.enabled (not $v.sysmon.enabled) }}
+  {{- fail "Invalid values: systemMonitor.enabled requires sysmon.enabled. Set systemMonitor.enabled=false for a release without sysmon." }}
+{{- end }}
+{{- if and $anyAs (not $v.runtime.enabled) }}
+  {{- fail "Invalid values: an enabled activityServer requires runtime.enabled (the activity servers connect to the runtime services of this release)." }}
+{{- end }}
+
+{{- /* environments registered in the designtime */ -}}
+{{- $envNames := dict -}}
+{{- if and $v.designtime.enabled $v.runtime.enabled }}
+  {{- $_ := set $envNames $v.runtime.name true }}
+{{- end }}
+{{- if $v.designtime.additionalEnvironments }}
+  {{- if not $v.designtime.enabled }}
+    {{- fail "Invalid values: designtime.additionalEnvironments is set but designtime.enabled is false." }}
+  {{- end }}
+  {{- range $v.designtime.additionalEnvironments }}
+    {{- if or (empty .name) (empty .internalUri) }}
+      {{- fail "Invalid values: every designtime.additionalEnvironments entry needs 'name' and 'internalUri'." }}
+    {{- end }}
+    {{- if hasKey $envNames .name }}
+      {{- fail (printf "Invalid values: environment name '%s' is registered more than once (runtime.name and designtime.additionalEnvironments must be unique)." .name) }}
+    {{- end }}
+    {{- $_ := set $envNames .name true }}
+  {{- end }}
+{{- end }}
+{{- if and $v.runtime.enabled (empty $v.runtime.name) }}
+  {{- fail "\n\nInvalid values: runtime.name is not set.\nIt is the environment name under which this runtime is registered in the designtime (e.g. Prod, Test) and must be set explicitly for every release,\nso a values file copied from another environment cannot reuse its name (and, by mistake, its databases).\nSet runtime.name and check that the connection strings point to the databases of this environment.\n" }}
+{{- end }}
+
+{{- /* database provider and connection string of every enabled backend */ -}}
+{{- range $key := list "designtime" "runtime" "sysmon" }}
+  {{- $m := index $.Values $key }}
+  {{- if or (and (eq $key "designtime") $m.enabled) (and (ne $key "designtime") $.Values.runtime.enabled $m.enabled) }}
+    {{- if not (has $m.databaseProvider (list "postgresql" "mssql")) }}
+      {{- fail (printf "Invalid values: %s.databaseProvider '%s' is not supported. Use postgresql or mssql (Vinna 4.2 does not support Oracle)." $key $m.databaseProvider) }}
+    {{- end }}
+    {{- if and (not $m.existingSecret) (eq $m.databaseProvider "postgresql") (empty $m.databaseConnectionStringPostgresql) }}
+      {{- fail (printf "Invalid values: %s.databaseConnectionStringPostgresql must be set when %s.databaseProvider is postgresql (or use %s.existingSecret)." $key $key $key) }}
+    {{- end }}
+    {{- if and (not $m.existingSecret) (eq $m.databaseProvider "mssql") (empty $m.databaseConnectionStringMssql) }}
+      {{- fail (printf "Invalid values: %s.databaseConnectionStringMssql must be set when %s.databaseProvider is mssql (or use %s.existingSecret)." $key $key $key) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
+{{- /* Ingress / Gateway API */ -}}
+{{- if and $v.gateway.enabled $v.ingress.enabled }}
+  {{- fail "Invalid values: gateway.enabled and ingress.enabled are mutually exclusive. Set ingress.enabled=false to use the Gateway API." }}
+{{- end }}
+{{- if and $v.gateway.enabled (empty $v.gateway.parentRefs) }}
+  {{- fail "Invalid values: gateway.parentRefs must contain at least one Gateway when gateway.enabled is true." }}
+{{- end }}
+
+{{- /* hosts: every enabled entry point needs host names, and all external URLs need a public host */ -}}
+{{- if and $v.ingress.enabled (empty $v.ingress.hosts) }}
+  {{- fail "Invalid values: ingress.hosts must contain at least one host name when ingress.enabled is true." }}
+{{- end }}
+{{- if and $v.gateway.enabled (empty $v.gateway.hostnames) (empty $v.publicHost) }}
+  {{- fail "Invalid values: set gateway.hostnames (or publicHost) when gateway.enabled is true; the host name builds the external URLs." }}
+{{- end }}
+{{- if empty (include "vinna.publicHost" $) }}
+  {{- fail "Invalid values: no public host name. Set publicHost, or enable the ingress (ingress.hosts) or the gateway (gateway.hostnames)." }}
+{{- end }}
+
+{{- /* paths: absolute, not the root, unique across the routed components */ -}}
+{{- $seen := dict }}
+{{- range (include "vinna.routes" $ | fromYamlArray) }}
+  {{- if or (not (hasPrefix "/" .path)) (eq .path "") }}
+    {{- fail (printf "Invalid values: the path of %s (%q) must start with \"/\" and must not be the root." .key .path) }}
+  {{- end }}
+  {{- if hasKey $seen .path }}
+    {{- fail (printf "Invalid values: %s and %s use the same path %s." (get $seen .path) .key .path) }}
+  {{- end }}
+  {{- $_ := set $seen .path .key }}
+{{- end }}
+
+{{- /* document storages: connection string or existing secret */ -}}
+{{- if and $v.runtime.enabled $v.runtime.automaticDatabaseMigration }}
+  {{- range $i, $ds := $v.runtime.documentStorages }}
+    {{- if and (empty $ds.connectionString) (empty $ds.existingSecret) }}
+      {{- fail (printf "Invalid values: runtime.documentStorages[%d] needs connectionString or existingSecret." $i) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
+
+{{- /* forwarded headers: allowlists only work with acceptFromAll false */ -}}
+{{- $fh := $v.forwardedHeaders | default (dict) }}
+{{- if and (ne $fh.acceptFromAll false) (or $fh.knownNetworks $fh.knownProxies $fh.allowedForwardedHosts) }}
+  {{- fail "Invalid values: forwardedHeaders.knownNetworks / knownProxies / allowedForwardedHosts only take effect with forwardedHeaders.acceptFromAll=false." }}
+{{- end }}
+{{- if and (eq $fh.acceptFromAll false) (not (or $fh.knownNetworks $fh.knownProxies)) }}
+  {{- fail "Invalid values: forwardedHeaders.acceptFromAll=false requires knownNetworks or knownProxies, otherwise the forwarded headers of the ingress/gateway are ignored." }}
+{{- end }}
+
+{{- /* SignalR backplane: more than one replica of designtime / runtime needs one, otherwise live updates are lost silently */ -}}
+{{- range $key := list "designtime" "runtime" }}
+  {{- $m := index $v $key }}
+  {{- if $m.enabled }}
+    {{- $hasBackplane := or $m.signalRBackplaneEndpoint $v.valkey.enabled }}
+    {{- $as := $m.autoscaling | default (dict) }}
+    {{- $scaled := or (gt (int ($m.replicaCount | default 1)) 1) $as.enabled }}
+    {{- if and $scaled (not $hasBackplane) }}
+      {{- fail (printf "\n\nInvalid values: %s runs with more than one replica (replicaCount=%v, autoscaling.enabled=%v) but has no SignalR backplane.\nWithout a backplane, browsers only receive the live updates of the replica they are connected to (Process Monitor / Process Editor stop updating, no error is shown).\nFix one of:\n  - valkey.enabled=true (the chart deploys a Valkey pod and wires it automatically)\n  - %s.signalRBackplaneEndpoint=<host>:6379,channelPrefix=<prefix> (existing Valkey/Redis)\n  - %s.replicaCount=1 and %s.autoscaling.enabled=false\n" $key ($m.replicaCount | default 1) ($as.enabled | default false) $key $key $key) }}
+    {{- end }}
+    {{- if and $m.signalRBackplaneEnabled (not $hasBackplane) }}
+      {{- fail (printf "\n\nInvalid values: %s.signalRBackplaneEnabled=true but no backplane endpoint is set.\nSet valkey.enabled=true or %s.signalRBackplaneEndpoint=<host>:6379,channelPrefix=<prefix>.\n" $key $key) }}
+    {{- end }}
+  {{- end }}
+{{- end }}
